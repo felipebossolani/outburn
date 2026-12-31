@@ -38,17 +38,28 @@ copied. Where a reference disagrees with the design brief, the brief wins.
   for its speed and for making the player feel capable. We keep that intent:
   a mistake costs time, never the run by itself.
 
-## Rules built so far (stage 1)
+## Rules
 
 - The simulation runs at a fixed 60 steps per second, on integers only.
-- `generate_stage(seed, index, difficulty)` is the only road generator.
-- Outward push is `curve * speed^2`. Easy bends hold at any speed, medium ones
-  need a slight lift, hard ones need a real lift or the brake.
-- Dirt slows the car and leaves less than half of the steering, so riding the
-  edge of a bend is slower than braking for it.
-- The sunrise starts at 194 km/h and gains speed every second. It never falls
-  more than 750 m behind, which counts as a 100% lead.
-- Below 20% the driver smokes. At zero the driver turns to ash and the empty
-  car rolls to a stop.
+- `generate_stage(seed, index, difficulty)` is the only road generator, for both modes.
+- **Bends.** Outward push is `curve * speed^2`. Easy bends hold at any speed,
+  medium ones need a slight lift, hard ones need a real lift or the brake.
+- **Dirt** slows the car and leaves less than half of the steering.
+- **The sun** gains speed every second. It never falls more than 750 m behind,
+  which counts as a 100% lead. Below 20% the driver smokes. At zero the driver
+  turns to ash and the empty car rolls to a stop.
+- **Blood.** A safe bag is one charge. A risky one, between two cars or on the
+  outside of a bend, is two. Passing very close to a car gives an eighth.
+- **Turbo.** One charge is a burst of a little over two seconds.
+- **Crashes.** A car costs a lot of speed. A roadside object makes the car
+  tumble, then puts it back in the middle, briefly untouchable.
+- **Traffic.** Slow cars, trucks that signal before changing lanes, and garlic
+  trucks that drop crates. Garlic cuts the grip for two seconds. Traffic never
+  closes every lane at once.
+- **Forks** are announced at least five seconds ahead. The dashed amber sign is
+  the short, dangerous way; the plain one is longer and safer.
+- **Tunnels** are short and rare. The sunrise line stands still while the car is inside.
+- **Road of the Day.** The seed is the UTC date, or `?seed=`. It has no end.
+- **Night Drive.** Fifteen stages in a triangle, five deep, five endings.
 
 All values live in [`src/tuning.blood`](../src/tuning.blood).
