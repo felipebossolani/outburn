@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { LANDSCAPES } from '../web/js/landscapes.js';
 import { LANGUAGES, pickLanguage } from '../web/js/i18n.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -19,10 +20,14 @@ test('Should_HaveTheSameKeysAndSlots_When_ComparingLanguages', () => {
 
 test('Should_KnowEveryKey_When_TheClientAsksForIt', () => {
   const html = read('../web/index.html');
-  const used = [...html.matchAll(/data-i18n(?:-label)?="([^"]+)"/g)].map((m) => m[1]);
+  const used = [...html.matchAll(/data-i18n(?:-label)?="([^"]+)"|\{\{([\w.]+)\}\}/g)].map((m) => m[1] ?? m[2]);
+  // Keys written out in the code, including both arms of a condition.
   for (const file of readdirSync(new URL('../web/js/', import.meta.url))) {
-    used.push(...[...read(`../web/js/${file}`).matchAll(/copy\.text\('([^']+)'/g)].map((m) => m[1]));
+    for (const [, key] of read(`../web/js/${file}`).matchAll(/'([a-z0-9]+\.[a-zA-Z]+)'/g)) if (key in copies.en) used.push(key);
+    for (const [, key] of read(`../web/js/${file}`).matchAll(/copy\.text\('([^']+)'/g)) assert.ok(key in copies.en, key);
   }
+  for (const { key } of LANDSCAPES) used.push(`place.${key}`);
+  for (const { key } of LANDSCAPES.slice(10)) used.push(`ending.${key}.title`, `ending.${key}.text`);
   assert.deepEqual([...new Set(used)].sort(), Object.keys(copies.en).sort());
 });
 

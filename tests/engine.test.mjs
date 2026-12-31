@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { BOT, PHASE, createEngine, seedNumber } from '../web/js/engine.js';
+import { stagesOf } from '../web/js/storage.js';
 
 const bytes = readFileSync(new URL('../dist/game.wasm', import.meta.url));
 const module = new WebAssembly.Module(bytes);
@@ -27,28 +28,32 @@ test('Should_MatchTheNativeBuild_When_RunningTheGoldenRun', () => {
   assert.equal(drive(1986, BOT.careful, 3600).hash(), Number(native));
 });
 
-test('Should_LastSixtySecondsOrMore_When_ANoviceDrives', () => {
-  const seconds = [];
+const medians = {};
+for (const kind of ['careful', 'neverBrakes', 'novice', 'neverTurbo']) {
+  const runs = [];
   for (let seed = 0; seed < 200; seed += 1) {
-    const engine = drive(seed, BOT.novice, 0);
-    while (engine.view().phase === PHASE.driving) for (let i = 0; i < 30; i += 1) engine.tick(engine.bot(BOT.novice));
-    seconds.push(engine.view().ticks / 60);
+    const engine = drive(seed, BOT[kind], 0);
+    while (engine.view().phase === PHASE.driving) for (let i = 0; i < 30; i += 1) engine.tick(engine.bot(BOT[kind]));
+    runs.push(engine.view());
   }
-  seconds.sort((a, b) => a - b);
-  assert.ok(seconds[100] >= 60, `median ${seconds[100]} s`);
+  const middle = (key) => runs.map((v) => v[key]).sort((x, y) => x - y)[100];
+  medians[kind] = { score: middle('score'), seconds: middle('ticks') / 60 };
+}
+
+test('Should_LastSixtyToOneHundredAndTwentySeconds_When_ANoviceDrives', () => {
+  const { seconds } = medians.novice;
+  assert.ok(seconds >= 60 && seconds <= 120, `median ${seconds} s`);
 });
 
-test('Should_BeatTheOtherBots_When_BrakingForBends', () => {
-  const median = (kind) => {
-    const list = [];
-    for (let seed = 0; seed < 200; seed += 1) {
-      const engine = drive(seed, kind, 0);
-      while (engine.view().phase === PHASE.driving) for (let i = 0; i < 30; i += 1) engine.tick(engine.bot(kind));
-      list.push(engine.view().score);
-    }
-    return list.sort((a, b) => a - b)[100];
-  };
-  assert.ok(median(BOT.careful) > median(BOT.neverBrakes));
+test('Should_BeatTheOtherBots_When_UsingBrakesAndTurbo', () => {
+  assert.ok(medians.careful.score > medians.neverBrakes.score);
+  assert.ok(medians.careful.score > medians.neverTurbo.score);
+});
+
+test('Should_ListTheStagesOfARoute_When_TheMapAsks', () => {
+  assert.deepEqual(stagesOf(0, 4), [0, 1, 3, 6, 10]);
+  assert.deepEqual(stagesOf(15, 4), [0, 2, 5, 9, 14]);
+  assert.deepEqual(stagesOf(1, 1), [0, 2]);
 });
 
 test('Should_GiveTheSameNumber_When_SeedTextMatches', () => {
