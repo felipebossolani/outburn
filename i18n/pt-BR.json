@@ -1,0 +1,21 @@
+{
+  "meta.title": "Outburn: fuja do nascer do sol",
+  "meta.description": "Você é um vampiro num conversível vermelho e o sol está nascendo logo atrás. Acelere para o oeste e não deixe ele te alcançar.",
+  "title.tagline": "Você é um vampiro. O sol está nascendo atrás de você. Acelera!",
+  "title.start": "Dirigir",
+  "controls.keyboard": "Setas ou WASD para dirigir. P para pausar.",
+  "controls.touch": "Segure a esquerda ou a direita para virar. Segure as duas para frear.",
+  "hud.lead": "Vantagem",
+  "unit.km": "{value} km",
+  "unit.kmh": "{value} km/h",
+  "unit.m": "{value} m",
+  "pause.heading": "Pausado",
+  "pause.resume": "Voltar à estrada",
+  "over.heading": "O sol te pegou",
+  "over.distance": "{km} km",
+  "over.seed": "Estrada {seed}",
+  "over.again": "Tentar de novo",
+  "a11y.screen": "Um conversível vermelho numa estrada à noite, com o sol nascendo no retrovisor",
+  "a11y.lead": "Vantagem sobre o nascer do sol",
+  "a11y.pause": "Pausar"
+}

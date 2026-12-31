@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Outburn</title>
+<meta name="description" content="">
+<meta name="author" content="Felipe Bossolani">
+<meta name="theme-color" content="#04051a">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body data-mode="loading">
+<canvas id="screen" role="img" data-i18n-label="a11y.screen"></canvas>
+
+<div id="hud" hidden>
+  <div class="gauge">
+    <div class="row"><span data-i18n="hud.lead"></span> <strong id="lead"></strong></div>
+    <div id="lead-bar" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100" data-i18n-label="a11y.lead"><div id="lead-fill"></div></div>
+  </div>
+  <div class="trip"><strong id="distance"></strong><span id="speed"></span></div>
+  <button id="pause-button" type="button" data-i18n-label="a11y.pause"><span></span><span></span></button>
+</div>
+
+<main>
+  <section id="title" hidden>
+    <h1 translate="no">Outburn</h1>
+    <p class="tagline" data-i18n="title.tagline"></p>
+    <button id="start" type="button" data-i18n="title.start"></button>
+    <p class="keys fine" data-i18n="controls.keyboard"></p>
+    <p class="keys coarse" data-i18n="controls.touch"></p>
+  </section>
+  <section id="pause" hidden>
+    <h2 data-i18n="pause.heading"></h2>
+    <button id="resume" type="button" data-i18n="pause.resume"></button>
+    <p class="keys fine" data-i18n="controls.keyboard"></p>
+    <p class="keys coarse" data-i18n="controls.touch"></p>
+  </section>
+  <section id="over" hidden>
+    <h2 data-i18n="over.heading"></h2>
+    <p id="over-distance" class="score"></p>
+    <p id="over-seed" class="keys"></p>
+    <button id="again" type="button" data-i18n="over.again"></button>
+  </section>
+</main>
+</body>
+</html>

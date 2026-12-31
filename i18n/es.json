@@ -1,0 +1,21 @@
+{
+  "meta.title": "Outburn: escapa del amanecer",
+  "meta.description": "Eres un vampiro en un descapotable rojo y el sol está saliendo a tu espalda. Conduce hacia el oeste y que no te alcance.",
+  "title.tagline": "Eres un vampiro. El sol sale a tu espalda. ¡Acelera!",
+  "title.start": "Conducir",
+  "controls.keyboard": "Flechas o WASD para conducir. P para pausar.",
+  "controls.touch": "Mantén pulsado un lado para girar. Mantén los dos para frenar.",
+  "hud.lead": "Ventaja",
+  "unit.km": "{value} km",
+  "unit.kmh": "{value} km/h",
+  "unit.m": "{value} m",
+  "pause.heading": "En pausa",
+  "pause.resume": "Volver a la carretera",
+  "over.heading": "El sol te alcanzó",
+  "over.distance": "{km} km",
+  "over.seed": "Carretera {seed}",
+  "over.again": "Otra vez",
+  "a11y.screen": "Un descapotable rojo en una carretera de noche, con el amanecer en el retrovisor",
+  "a11y.lead": "Ventaja sobre el amanecer",
+  "a11y.pause": "Pausar"
+}

@@ -1,0 +1,21 @@
+{
+  "meta.title": "Outburn: outrun the sunrise",
+  "meta.description": "You are a vampire in a red convertible and the sun is coming up behind you. Drive west. Don't get caught.",
+  "title.tagline": "You're a vampire. The sun is rising behind you. Drive.",
+  "title.start": "Drive",
+  "controls.keyboard": "Arrows or WASD to drive. P to pause.",
+  "controls.touch": "Hold left or right to steer. Hold both to brake.",
+  "hud.lead": "Lead",
+  "unit.km": "{value} km",
+  "unit.kmh": "{value} km/h",
+  "unit.m": "{value} m",
+  "pause.heading": "Paused",
+  "pause.resume": "Keep driving",
+  "over.heading": "The sun caught you",
+  "over.distance": "{km} km",
+  "over.seed": "Road {seed}",
+  "over.again": "Drive again",
+  "a11y.screen": "A red convertible on a night road, with the sunrise in the rear-view mirror",
+  "a11y.lead": "Lead over the sunrise",
+  "a11y.pause": "Pause"
+}

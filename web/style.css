@@ -1,0 +1,58 @@
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: #04051a; color: #fff; overscroll-behavior: none; }
+body {
+  font: italic 700 16px/1.35 "Avenir Next", "Segoe UI", Roboto, "Noto Sans", system-ui, sans-serif;
+  text-shadow: 0 2px 0 #0a0618, 0 0 10px #0a0618;
+  user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+}
+[hidden] { display: none !important; }
+#screen { position: fixed; top: 0; left: 0; image-rendering: pixelated; touch-action: none; }
+
+#hud {
+  position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums;
+  padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
+  display: flex; justify-content: space-between; align-items: flex-start;
+}
+.gauge { width: clamp(168px, 24vw, 220px); }
+.gauge .row { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+#lead-bar { height: 10px; margin-top: 4px; border: 2px solid #fff; background: #0a0618; position: relative; }
+#lead-fill { height: 100%; background: #fff; transform-origin: left; }
+/* The notch marks 20%: from there on the driver smokes. */
+#lead-bar::after { content: ""; position: absolute; left: 20%; top: -4px; bottom: -4px; width: 2px; background: #ffc46c; }
+.trip { margin-left: auto; text-align: right; line-height: 1.15; }
+.trip strong { display: block; font-size: 24px; white-space: nowrap; }
+#pause-button {
+  pointer-events: auto; width: 44px; height: 44px; margin: -6px -8px 0 4px; padding: 0;
+  background: none; border: 0; box-shadow: none; display: flex; gap: 5px; align-items: center; justify-content: center;
+}
+#pause-button span { width: 5px; height: 18px; background: #fff; box-shadow: 0 0 0 1px #0a0618; }
+body:not([data-mode="play"]) #pause-button { visibility: hidden; }
+
+main { position: fixed; inset: 0; pointer-events: none; }
+section {
+  position: absolute; inset: 0; padding: 20px; text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+}
+section > * { max-width: min(92vw, 560px); }
+h1 { font-size: clamp(56px, 15vw, 124px); line-height: 0.95; letter-spacing: -0.04em; color: #ffe2a8; text-shadow: 0 4px 0 #a03c78, 0 8px 0 #3a1c66, 0 0 30px #0a0618; }
+h2 { font-size: clamp(28px, 7vw, 48px); line-height: 1.1; }
+.tagline { font-size: clamp(17px, 4.4vw, 22px); text-wrap: balance; }
+.score { font-size: clamp(40px, 12vw, 76px); line-height: 1; color: #ffe2a8; }
+/* The last screen is white with sunlight, so its copy turns dark. */
+#over { color: #2a1450; text-shadow: 0 0 12px #fff6dc; }
+#over .score { color: #a03c78; }
+body[data-mode="over"] #hud { visibility: hidden; }
+#over button:focus-visible { outline-color: #2a1450; }
+.keys { font-size: 15px; font-weight: 600; }
+button {
+  pointer-events: auto; font: inherit; font-size: 20px; color: #1b1040; background: #ffe2a8; border: 0;
+  min-height: 52px; padding: 10px 30px; cursor: pointer; text-shadow: none; box-shadow: 0 5px 0 #a03c78;
+}
+button:hover { background: #fff; }
+button:active { transform: translateY(3px); box-shadow: 0 2px 0 #a03c78; }
+button:focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+.coarse { display: none; }
+@media (pointer: coarse) { .coarse { display: block; } .fine { display: none; } }
+@media (orientation: landscape) { #title h1 { margin-top: 4vh; } }
+@media (orientation: portrait) { #title { justify-content: flex-start; padding-top: 27vh; } }
+@media (max-height: 460px) { section { gap: 8px; } h1 { font-size: 56px; } #title { padding-top: 60px; } }
