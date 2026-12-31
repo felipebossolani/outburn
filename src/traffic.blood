@@ -1,0 +1,260 @@
+/// Everything that shares the road with the car: vehicles, blood bags and garlic crates.
+namespace outburn.traffic
+
+pub fn is_vehicle(kind: i32) -> bool { kind == outburn.sim.CAR || kind == outburn.sim.TRUCK || kind == outburn.sim.GARLIC_TRUCK }
+
+pub fn half_width(kind: i32) -> i64 { if kind == outburn.sim.CAR { outburn.tuning.CAR_HALF_MM } else { outburn.tuning.TRUCK_HALF_MM } }
+pub fn length(kind: i32) -> i64 { if kind == outburn.sim.CAR { outburn.tuning.CAR_LENGTH_MM } else { outburn.tuning.TRUCK_LENGTH_MM } }
+
+priv fn roll(mut s: outburn.sim.State, lo: i32, hi: i32) -> i32 {
+    let d = outburn.road.Dice { state: s.dice }
+    let out = outburn.road.between(mut d, lo, hi)
+    s.dice = d.state
+    out
+}
+
+// ── Placing ────────────────────────────────────────────────────────────────────────────────────
+
+/// Returns the slot used, or VEHICLES when there is no room.
+priv fn add_vehicle(mut s: outburn.sim.State, kind: i32, lane: i32, speed: i32, paired: i32) -> u64 {
+    let look = roll(mut s, 0, 3)
+    let timer = roll(mut s, 120, 420)
+    for i in 0..outburn.sim.VEHICLES {
+        if s.vehicles[i].kind == outburn.sim.NOTHING {
+            let x = lane * outburn.tuning.LANE_MM
+            s.vehicles[i] = outburn.sim.Vehicle {
+                z60: s.built * outburn.sim.UNIT60, x, target_x: x, speed, cruise: speed, kind, timer, signal: 0, ahead: 1, paired, look,
+            }
+            return i
+        }
+    }
+    outburn.sim.VEHICLES
+}
+
+pub fn add_item(mut s: outburn.sim.State, kind: i32, z60: i64, x: i32, carrier: i32) {
+    for i in 0..outburn.sim.ITEMS {
+        if s.items[i].kind == outburn.sim.NOTHING {
+            s.items[i] = outburn.sim.Item { z60, x, kind, carrier, spare: 0 }
+            return
+        }
+    }
+}
+
+/// Nothing stands closer than the keep-clear distance to the segment being built.
+priv fn clear_here(s: outburn.sim.State) -> bool {
+    let z60 = s.built * outburn.sim.UNIT60
+    for i in 0..outburn.sim.VEHICLES {
+        let v = s.vehicles[i]
+        if v.kind != outburn.sim.NOTHING && outburn.sim.abs(v.z60 - z60) < outburn.tuning.TRAFFIC_SPACE_MM * 90 { return false }
+    }
+    true
+}
+
+priv fn place_traffic(mut s: outburn.sim.State, level: i32) {
+    let gap = outburn.tuning.TRAFFIC_GAP - outburn.tuning.TRAFFIC_GAP_CUT * level / 100
+    s.until_traffic = roll(mut s, gap * 7 / 10, gap * 13 / 10)
+    if !clear_here(s) { return }
+    let pick = roll(mut s, 0, 99)
+    let lane = roll(mut s, -1, 1)
+    let speed = roll(mut s, outburn.tuning.CAR_SPEED_MIN, outburn.tuning.CAR_SPEED_MAX)
+    if pick < 14 + level / 6 {
+        // Two cars side by side, with a bag worth two charges in the gap between them.
+        let first = add_vehicle(mut s, outburn.sim.CAR, -1, speed, 1)
+        let second = add_vehicle(mut s, outburn.sim.CAR, 1, speed, 1)
+        if first < outburn.sim.VEHICLES && second < outburn.sim.VEHICLES {
+            add_item(mut s, outburn.sim.BAG_RISKY, s.built * outburn.sim.UNIT60, 0, first.to_i32() + 1)
+        }
+    } else if pick < 38 + level / 5 {
+        let _ = add_vehicle(mut s, outburn.sim.TRUCK, lane, outburn.tuning.TRUCK_SPEED, 0)
+    } else if pick < 48 + level / 4 && s.stage_index > 0 {
+        let _ = add_vehicle(mut s, outburn.sim.GARLIC_TRUCK, lane, outburn.tuning.GARLIC_SPEED, 0)
+    } else {
+        let _ = add_vehicle(mut s, outburn.sim.CAR, lane, speed, 0)
+    }
+}
+
+/// Bags lie on the road, so any of them can be reached from any lane before the next one.
+priv fn place_bag(mut s: outburn.sim.State, curve: i32) {
+    let bend = outburn.sim.abs(curve.to_i64())
+    let sharp = bend >= outburn.tuning.CURVE_MEDIUM.to_i64()
+    // A dangerous stage pays better: its outer edges hold bags more often.
+    let odds = if s.risky != 0 { 85 } else { 55 }
+    let risky = sharp && roll(mut s, 0, 99) < odds
+    let outside: i32 = if curve > 0 { -1 } else { 1 }
+    let x = if risky { outside * outburn.tuning.BAG_EDGE_MM } else { roll(mut s, -1, 1) * outburn.tuning.LANE_MM }
+    add_item(mut s, if risky { outburn.sim.BAG_RISKY } else { outburn.sim.BAG_SAFE }, s.built * outburn.sim.UNIT60, x, 0)
+    s.until_bag = roll(mut s, outburn.tuning.BAG_GAP_MIN, outburn.tuning.BAG_GAP_MAX)
+}
+
+/// Called once for every segment of a stage, in order.
+pub fn populate(mut s: outburn.sim.State, curve: i32, tunnel: bool) {
+    let level = outburn.road.difficulty_of(s.depth, s.risky != 0).level
+    s.until_traffic -= 1
+    s.until_bag -= 1
+    // The last stretch before a fork stays clear, so the choice is about the road.
+    let room = s.fork_at - s.built > 30
+    if s.until_traffic <= 0 && room { place_traffic(mut s, level) }
+    if s.until_bag <= 0 && room && !tunnel { place_bag(mut s, curve) }
+}
+
+// ── Moving ─────────────────────────────────────────────────────────────────────────────────────
+
+/// Sideways place of a vehicle or item in the frame of the car.
+pub fn place_of(s: outburn.sim.State, z60: i64, x: i32) -> i64 { outburn.sim.middle_at(s, z60, x.to_i64()) + x.to_i64() }
+
+priv fn lane_of(x: i32) -> i32 {
+    let edge = outburn.tuning.LANE_MM / 2
+    if x < -edge { -1 } else if x > edge { 1 } else { 0 }
+}
+
+/// Speed that keeps a vehicle from hitting the one ahead or closing the last open lane.
+priv fn polite_speed(s: outburn.sim.State, me: u64) -> i32 {
+    let v = s.vehicles[me]
+    let space = outburn.tuning.TRAFFIC_SPACE_MM * 60
+    let speed = v.cruise
+    // Bit per lane that somebody else holds nearby, ahead or level with us.
+    let taken: u32 = 0
+    let slowest = v.cruise
+    for i in 0..outburn.sim.VEHICLES {
+        let o = s.vehicles[i]
+        if i == me || o.kind == outburn.sim.NOTHING { continue }
+        let gap = o.z60 - v.z60
+        let first = gap > 0 || gap == 0 && i < me
+        if !first || gap >= space { continue }
+        let lane = lane_of(o.x)
+        let goal = lane_of(o.target_x)
+        taken = taken | 1 << (lane + 1).to_u32() | 1 << (goal + 1).to_u32()
+        if o.speed < slowest { slowest = o.speed }
+        if (lane == lane_of(v.x) || goal == lane_of(v.target_x)) && o.speed - 2000 < speed { speed = o.speed - 2000 }
+    }
+    let mine = 1u32 << (lane_of(v.x) + 1).to_u32()
+    if taken | mine == 7 && slowest - 4000 < speed { speed = slowest - 4000 }
+    // A slow player is treated like any other slow driver.
+    let gap = s.z60 - v.z60
+    if gap > 0 && gap < space && outburn.sim.abs(place_of(s, v.z60, v.x) - s.x60 / 60) < 2400 && s.speed.to_i32() - 1000 < speed {
+        speed = s.speed.to_i32() - 1000
+    }
+    if speed < 0 { 0 } else { speed }
+}
+
+priv fn alone(s: outburn.sim.State, me: u64) -> bool {
+    let z60 = s.vehicles[me].z60
+    for i in 0..outburn.sim.VEHICLES {
+        let o = s.vehicles[i]
+        if i != me && o.kind != outburn.sim.NOTHING && outburn.sim.abs(o.z60 - z60) < outburn.tuning.TRAFFIC_SPACE_MM * 120 { return false }
+    }
+    true
+}
+
+/// Trucks blink first, then move over. Only when nobody else is close.
+priv fn drive_truck(mut s: outburn.sim.State, i: u64) {
+    if s.vehicles[i].signal > 0 {
+        s.vehicles[i].signal -= 1
+        if s.vehicles[i].signal == 0 && !alone(s, i) { s.vehicles[i].target_x = s.vehicles[i].x }
+        return
+    }
+    if s.vehicles[i].x != s.vehicles[i].target_x { return }
+    s.vehicles[i].timer -= 1
+    if s.vehicles[i].timer > 0 { return }
+    s.vehicles[i].timer = 260
+    if !alone(s, i) { return }
+    let lane = lane_of(s.vehicles[i].x)
+    let to = if lane == 0 { if s.vehicles[i].look % 2 == 0 { -1 } else { 1 } } else { 0 }
+    s.vehicles[i].target_x = to * outburn.tuning.LANE_MM
+    s.vehicles[i].signal = outburn.tuning.SIGNAL_TICKS
+}
+
+priv fn drive_garlic(mut s: outburn.sim.State, i: u64) {
+    let v = s.vehicles[i]
+    let gap = v.z60 - s.z60
+    if gap < 0 || gap > outburn.tuning.CRATE_RANGE_MM * 60 { return }
+    s.vehicles[i].timer -= 1
+    if s.vehicles[i].timer > 0 && s.vehicles[i].timer < outburn.tuning.CRATE_TICKS { return }
+    s.vehicles[i].timer = outburn.tuning.CRATE_TICKS
+    let fork = s.flags[outburn.sim.slot(v.z60 / outburn.sim.UNIT60)] & outburn.sim.FLAG_FORK != 0
+    if !fork { add_item(mut s, outburn.sim.CRATE, v.z60 - length(v.kind) * 30, v.x, 0) }
+}
+
+pub fn move_all(mut s: outburn.sim.State) {
+    let behind = s.z60 - 60 * 60000
+    let end = (s.built - 3) * outburn.sim.UNIT60
+    for i in 0..outburn.sim.VEHICLES {
+        if s.vehicles[i].kind == outburn.sim.NOTHING { continue }
+        if s.vehicles[i].kind == outburn.sim.TRUCK { drive_truck(mut s, i) }
+        if s.vehicles[i].kind == outburn.sim.GARLIC_TRUCK { drive_garlic(mut s, i) }
+        let want = polite_speed(s, i)
+        let now = s.vehicles[i].speed
+        s.vehicles[i].speed = if want < now - 700 { now - 700 } else if want > now + 200 { now + 200 } else { want }
+        let before = outburn.sim.slot(s.vehicles[i].z60 / outburn.sim.UNIT60)
+        s.vehicles[i].z60 += s.vehicles[i].speed.to_i64()
+        let after = outburn.sim.slot(s.vehicles[i].z60 / outburn.sim.UNIT60)
+        // Whoever took the other road at the fork drives out of sight for good.
+        if s.splits[before] > 0 && s.splits[after] == 0 && (s.centers[after] > s.centers[before]) != (s.vehicles[i].x >= 0) {
+            s.vehicles[i].kind = outburn.sim.NOTHING
+            continue
+        }
+        if s.vehicles[i].signal == 0 {
+            let step = outburn.tuning.LANE_CHANGE_SPEED.to_i64() / 60
+            let left = (s.vehicles[i].target_x - s.vehicles[i].x).to_i64()
+            s.vehicles[i].x += outburn.sim.clamp(left, -step, step).to_i32()
+        }
+        if s.vehicles[i].z60 < behind || s.vehicles[i].z60 > end { s.vehicles[i].kind = outburn.sim.NOTHING }
+    }
+    for i in 0..outburn.sim.ITEMS {
+        let it = s.items[i]
+        if it.kind == outburn.sim.NOTHING { continue }
+        if it.carrier > 0 {
+            let carrier = s.vehicles[(it.carrier - 1).to_u64()]
+            if carrier.kind == outburn.sim.NOTHING { s.items[i].kind = outburn.sim.NOTHING } else { s.items[i].z60 = carrier.z60 }
+        }
+        if s.items[i].z60 < behind { s.items[i].kind = outburn.sim.NOTHING }
+    }
+}
+
+// ── Touching ───────────────────────────────────────────────────────────────────────────────────
+
+pub fn add_blood(mut s: outburn.sim.State, drops: i32) {
+    s.blood = outburn.sim.clamp((s.blood + drops).to_i64(), 0, outburn.tuning.TANK.to_i64()).to_i32()
+}
+
+priv fn touch_vehicle(mut s: outburn.sim.State, i: u64) {
+    let v = s.vehicles[i]
+    let gap = (v.z60 - s.z60) / 60
+    let side = outburn.sim.abs(place_of(s, v.z60, v.x) - s.x60 / 60) - half_width(v.kind) - outburn.tuning.PLAYER_HALF_MM
+    let passing = v.ahead != 0 && gap <= 0
+    s.vehicles[i].ahead = if gap > 0 { 1 } else { 0 }
+    if s.mercy > 0 || s.tumble > 0 { return }
+    if side < 0 && outburn.sim.abs(gap) < (length(v.kind) + outburn.tuning.PLAYER_LENGTH_MM) / 2 {
+        s.speed = v.speed.to_i64() * outburn.tuning.BUMP_KEEP / 100
+        s.turbo = 0
+        s.bump = outburn.tuning.BUMP_TICKS
+        s.mercy = outburn.tuning.MERCY_TICKS
+        s.bumps += 1
+        return
+    }
+    if passing && side >= 0 && side < outburn.tuning.NEAR_GAP_MM && s.speed - v.speed.to_i64() > outburn.tuning.NEAR_MIN_CLOSING {
+        s.nears += 1
+        add_blood(mut s, outburn.tuning.DROPS_NEAR)
+    }
+}
+
+priv fn touch_item(mut s: outburn.sim.State, i: u64) {
+    let it = s.items[i]
+    let gap = (it.z60 - s.z60) / 60
+    if outburn.sim.abs(gap) > outburn.tuning.PLAYER_LENGTH_MM / 2 + 600 { return }
+    if outburn.sim.abs(place_of(s, it.z60, it.x) - s.x60 / 60) > outburn.tuning.PICKUP_MM { return }
+    s.items[i].kind = outburn.sim.NOTHING
+    if it.kind == outburn.sim.CRATE {
+        s.garlic = outburn.tuning.GARLIC_TICKS
+        s.garlics += 1
+    } else {
+        s.bags += 1
+        add_blood(mut s, if it.kind == outburn.sim.BAG_RISKY { outburn.tuning.DROPS_RISKY } else { outburn.tuning.DROPS_SAFE })
+    }
+}
+
+pub fn touch_all(mut s: outburn.sim.State) {
+    for i in 0..outburn.sim.VEHICLES { if s.vehicles[i].kind != outburn.sim.NOTHING { touch_vehicle(mut s, i) } }
+    if s.tumble > 0 { return }
+    for i in 0..outburn.sim.ITEMS { if s.items[i].kind != outburn.sim.NOTHING { touch_item(mut s, i) } }
+}

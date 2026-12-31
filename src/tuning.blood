@@ -9,7 +9,11 @@ pub const TICKS_PER_SECOND: i64 = 60
 // Road
 pub const SEGMENT_MM: i64 = 4000
 pub const HALF_WIDTH_MM: i64 = 6000
-pub const SECTIONS: u64 = 16
+/// Distance between the middles of two lanes; there are three.
+pub const LANE_MM: i32 = 4000
+/// Sections of a safe stage and of a short, dangerous one.
+pub const SECTIONS_SAFE: i32 = 7
+pub const SECTIONS_RISKY: i32 = 5
 /// Segments given to the renderer: ahead of the car, and behind it for the mirror.
 pub const AHEAD: i64 = 150
 pub const BEHIND: i64 = 40
@@ -26,7 +30,25 @@ pub const CURVE_HARD: i32 = 620
 pub const RISE_MIN_MM: i32 = 14000
 pub const RISE_MAX_MM: i32 = 38000
 /// Difficulty grows by this much per stage, up to 100.
-pub const DIFFICULTY_PER_STAGE: i32 = 18
+pub const LEVEL_PER_STAGE: i32 = 12
+pub const LEVEL_RISKY: i32 = 24
+
+// Forks
+/// Length of the fork, in segments, and the step where the way is decided.
+pub const FORK_LENGTH: i32 = 76
+pub const FORK_LOCK: i32 = 34
+/// Distance from the old middle to each new road at the end of the fork.
+pub const FORK_SPREAD_MM: i32 = 18000
+/// The fork climbs, so its crest hides a road that depends on the choice.
+pub const FORK_RISE_MM: i32 = 15000
+/// The sign stands this many segments before the fork opens.
+pub const FORK_SIGN: i32 = 90
+
+// Tunnels
+pub const TUNNEL_CHANCE: i32 = 34
+pub const TUNNEL_LENGTH: i32 = 64
+pub const TUNNEL_WALL_MM: i64 = 5200
+pub const TUNNEL_SCRAPE: i64 = 500
 
 // Car
 pub const TOP_SPEED: i64 = 70000
@@ -41,7 +63,7 @@ pub const OFFROAD_DRAG: i64 = 950
 pub const OFFROAD_SPEED: i64 = 22000
 /// Share of steering left on dirt, in percent. It makes riding the edge of a bend a bad deal.
 pub const OFFROAD_GRIP: i64 = 45
-pub const SIDE_LIMIT_MM: i64 = 11000
+pub const SIDE_LIMIT_MM: i64 = 13000
 
 // Steering: `steer` runs from -STEER_FULL to STEER_FULL.
 pub const STEER_FULL: i64 = 1024
@@ -54,13 +76,77 @@ pub const STEER_GRIP_SPEED: i64 = 26000
 /// Outward push is curve * speed^2 / PUSH_DIVISOR. A hard curve at top speed pushes more than
 /// full steer can answer, so it asks the player to lift or brake.
 pub const PUSH_DIVISOR: i64 = 150000000
+/// The push stops growing here, so turbo is bold in a bend but not hopeless.
+pub const PUSH_SPEED_CAP: i64 = 76000
+
+// Blood and turbo: the tank counts drops.
+pub const CHARGE: i32 = 8
+pub const TANK: i32 = 24
+pub const DROPS_SAFE: i32 = 8
+pub const DROPS_RISKY: i32 = 16
+pub const DROPS_NEAR: i32 = 1
+pub const TURBO_TICKS: i32 = 130
+pub const TURBO_SPEED: i64 = 94000
+pub const TURBO_ACCEL: i64 = 900
+/// How fast speed above TOP_SPEED fades once the turbo ends.
+pub const TURBO_FADE: i64 = 200
+/// Reach of the car when it picks up a bag or runs over a crate.
+pub const PICKUP_MM: i64 = 1700
+pub const BAG_GAP_MIN: i32 = 80
+pub const BAG_GAP_MAX: i32 = 150
+/// A risky bag sits this far from the middle, on the outside of a bend.
+pub const BAG_EDGE_MM: i32 = 5000
+
+// Traffic
+pub const PLAYER_HALF_MM: i64 = 900
+pub const PLAYER_LENGTH_MM: i64 = 4200
+pub const CAR_HALF_MM: i64 = 950
+pub const CAR_LENGTH_MM: i64 = 4200
+pub const TRUCK_HALF_MM: i64 = 1300
+pub const TRUCK_LENGTH_MM: i64 = 9000
+pub const CAR_SPEED_MIN: i32 = 34000
+pub const CAR_SPEED_MAX: i32 = 41000
+pub const TRUCK_SPEED: i32 = 31000
+pub const GARLIC_SPEED: i32 = 38000
+/// Segments between vehicles: at level 0, and what is taken off at level 100.
+pub const TRAFFIC_GAP: i32 = 38
+pub const TRAFFIC_GAP_CUT: i32 = 22
+pub const TRAFFIC_START: i32 = 70
+/// Keep-clear distance between vehicles, so that they never close all three lanes.
+pub const TRAFFIC_SPACE_MM: i64 = 30000
+pub const SIGNAL_TICKS: i32 = 70
+pub const LANE_CHANGE_SPEED: i32 = 2600
+pub const NEAR_GAP_MM: i64 = 1200
+pub const NEAR_MIN_CLOSING: i64 = 6000
+pub const CRATE_TICKS: i32 = 95
+pub const CRATE_RANGE_MM: i64 = 170000
+
+// Mistakes
+/// Speed kept when hitting a vehicle, as a percentage of the speed of that vehicle.
+pub const BUMP_KEEP: i64 = 50
+pub const BUMP_TICKS: i32 = 50
+pub const GARLIC_TICKS: i32 = 120
+pub const GARLIC_GRIP: i64 = 45
+pub const TUMBLE_TICKS: i32 = 84
+pub const TUMBLE_BRAKE: i64 = 900
+pub const TUMBLE_RESTART: i64 = 16000
+/// Time without collisions after any crash.
+pub const MERCY_TICKS: i32 = 80
+pub const OBJECT_HALF_MM: i64 = 1400
 
 // Sun
 /// Lead that counts as 100%. The sunrise never falls further behind than this.
 pub const LEAD_FULL_MM: i64 = 750000
-pub const LEAD_START_MM: i64 = 700000
-pub const SUN_SPEED: i64 = 54000
+pub const LEAD_START_MM: i64 = 650000
+pub const SUN_SPEED: i64 = 56000
 /// The sunrise gains this much speed every second.
-pub const SUN_GAIN: i64 = 170
+pub const SUN_GAIN: i64 = 200
+/// Night Drive has an end to reach, so its sun is a little kinder.
+pub const NIGHT_SUN_SPEED: i64 = 54000
+pub const NIGHT_SUN_GAIN: i64 = 110
 pub const BURN_BRAKE: i64 = 420
 pub const BURN_TICKS: i32 = 170
+
+// Night Drive
+pub const NIGHT_DEPTH: i32 = 5
+pub const LANDSCAPES: i32 = 15

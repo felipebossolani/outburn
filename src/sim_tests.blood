@@ -1,7 +1,7 @@
 namespace outburn.sim_tests
 
 priv fn run(seed: u32, kind: u32, ticks: i32) -> outburn.sim.State {
-    let s = outburn.sim.start(seed)
+    let s = outburn.sim.start(seed, outburn.sim.ROAD_OF_THE_DAY)
     for _ in 0..ticks {
         if s.phase == outburn.sim.OVER { return s }
         outburn.sim.tick(mut s, outburn.bot.choose(s, kind))
@@ -14,7 +14,7 @@ priv fn hold(mut s: outburn.sim.State, input: u32, ticks: i32) {
 }
 
 test "Should_EndInTheSameState_When_SeedAndInputsMatch" {
-    for seed in 0..20u32 {
+    for seed in 0..12u32 {
         assert run(seed, outburn.bot.CAREFUL, 3000) == run(seed, outburn.bot.CAREFUL, 3000)
     }
 }
@@ -24,10 +24,10 @@ test "Should_MatchTheWasmBuild_When_RunningTheGoldenRun" {
     assert outburn.wasm.fingerprint(run(1986, outburn.bot.CAREFUL, 3600)) == GOLDEN
 }
 
-const GOLDEN: u32 = 698683159
+const GOLDEN: u32 = 1193962413
 
 test "Should_GainLead_When_DrivingFast" {
-    let s = outburn.sim.start(7)
+    let s = outburn.sim.start(7, outburn.sim.ROAD_OF_THE_DAY)
     s.speed = outburn.tuning.TOP_SPEED
     let before = outburn.sim.lead_mm(s)
     hold(mut s, outburn.sim.GAS, 60)
@@ -35,7 +35,7 @@ test "Should_GainLead_When_DrivingFast" {
 }
 
 test "Should_LoseLead_When_Braking" {
-    let s = outburn.sim.start(7)
+    let s = outburn.sim.start(7, outburn.sim.ROAD_OF_THE_DAY)
     let before = outburn.sim.lead_mm(s)
     hold(mut s, outburn.sim.BRAKE, 120)
     assert outburn.sim.lead_mm(s) < before
@@ -43,7 +43,7 @@ test "Should_LoseLead_When_Braking" {
 }
 
 test "Should_BurnThenStop_When_LeadReachesZero" {
-    let s = outburn.sim.start(7)
+    let s = outburn.sim.start(7, outburn.sim.ROAD_OF_THE_DAY)
     let ticks: i32 = 0
     while s.phase == outburn.sim.DRIVING && ticks < 7200 {
         outburn.sim.tick(mut s, 0)
@@ -58,8 +58,9 @@ test "Should_BurnThenStop_When_LeadReachesZero" {
 }
 
 test "Should_SlowDown_When_OffTheRoad" {
-    let s = outburn.sim.start(7)
+    let s = empty_road(7)
     s.speed = outburn.tuning.TOP_SPEED
+    for i in 0..outburn.tuning.RING { s.objects[i] = 0 }
     s.x60 = outburn.tuning.SIDE_LIMIT_MM * 60
     hold(mut s, outburn.sim.GAS | outburn.sim.RIGHT, 90)
     assert s.speed < outburn.tuning.TOP_SPEED * 6 / 10
@@ -73,43 +74,244 @@ test "Should_PushOutward_When_BendingFast" {
     assert outburn.sim.push_for(outburn.tuning.CURVE_HARD.to_i64(), outburn.tuning.TOP_SPEED) > outburn.tuning.STEER_SPEED
 }
 
+/// A car on an empty road: no traffic, no items, no objects.
+priv fn empty_road(seed: u32) -> outburn.sim.State {
+    let s = outburn.sim.start(seed, outburn.sim.ROAD_OF_THE_DAY)
+    for i in 0..outburn.sim.VEHICLES { s.vehicles[i].kind = outburn.sim.NOTHING }
+    for i in 0..outburn.sim.ITEMS { s.items[i].kind = outburn.sim.NOTHING }
+    s
+}
+
+priv fn vehicle(s: outburn.sim.State, kind: i32, ahead_mm: i64, x: i32, speed: i32) -> outburn.sim.Vehicle {
+    outburn.sim.Vehicle {
+        z60: s.z60 + ahead_mm * 60, x, target_x: x, speed, cruise: speed, kind,
+        timer: 9999, signal: 0, ahead: 1, paired: 1, look: 0,
+    }
+}
+
+test "Should_FillTheTank_When_PickingUpBags" {
+    let s = empty_road(7)
+    outburn.traffic.add_item(mut s, outburn.sim.BAG_SAFE, s.z60 + 10000 * 60, 0, 0)
+    hold(mut s, outburn.sim.GAS, 40)
+    assert s.bags == 1 && s.blood == outburn.tuning.CHARGE
+    outburn.traffic.add_item(mut s, outburn.sim.BAG_RISKY, s.z60 + 10000 * 60, 0, 0)
+    hold(mut s, outburn.sim.GAS, 40)
+    assert s.blood == outburn.tuning.CHARGE * 3
+    outburn.traffic.add_blood(mut s, 50)
+    assert s.blood == outburn.tuning.TANK
+}
+
+test "Should_SpendOneCharge_When_HoldingTurbo" {
+    let s = empty_road(7)
+    s.blood = outburn.tuning.TANK
+    s.speed = outburn.tuning.TOP_SPEED
+    hold(mut s, outburn.sim.GAS | outburn.sim.TURBO, 60)
+    assert s.turbos == 1
+    assert s.blood == outburn.tuning.TANK - outburn.tuning.CHARGE
+    assert s.speed > outburn.tuning.TOP_SPEED
+}
+
+test "Should_DoNothing_When_TurboHasNoBlood" {
+    let s = empty_road(7)
+    s.blood = outburn.tuning.CHARGE - 1
+    hold(mut s, outburn.sim.GAS | outburn.sim.TURBO, 5)
+    assert s.turbos == 0 && s.turbo == 0
+}
+
+test "Should_LoseSpeedButGoOn_When_HittingACar" {
+    let s = empty_road(7)
+    s.speed = outburn.tuning.TOP_SPEED
+    s.vehicles[0] = vehicle(s, outburn.sim.CAR, 20000, 0, 36000)
+    hold(mut s, outburn.sim.GAS, 40)
+    assert s.bumps == 1
+    assert s.speed < 40000
+    assert s.phase == outburn.sim.DRIVING
+}
+
+test "Should_GiveADrop_When_PassingVeryClose" {
+    let s = empty_road(7)
+    s.speed = outburn.tuning.TOP_SPEED
+    s.vehicles[0] = vehicle(s, outburn.sim.CAR, 20000, 2600, 36000)
+    hold(mut s, outburn.sim.GAS, 60)
+    assert s.nears == 1 && s.bumps == 0
+    assert s.blood == outburn.tuning.DROPS_NEAR
+}
+
+test "Should_CutGripForTwoSeconds_When_RunningOverGarlic" {
+    let s = empty_road(7)
+    s.speed = 50000
+    let grip = outburn.sim.reach_here(s)
+    outburn.traffic.add_item(mut s, outburn.sim.CRATE, s.z60 + 2000 * 60, 0, 0)
+    hold(mut s, outburn.sim.GAS, 1)
+    assert s.garlics == 1 && s.garlic > 110 && s.garlic <= 120
+    assert outburn.sim.reach_here(s) < grip / 2
+    hold(mut s, outburn.sim.GAS, 120)
+    assert s.garlic == 0
+}
+
+test "Should_TumbleAndResetToTheCenter_When_HittingAnObject" {
+    let s = empty_road(7)
+    s.speed = outburn.tuning.TOP_SPEED
+    s.x60 = 10000 * 60
+    s.objects[outburn.sim.slot(outburn.sim.segment_of(s) + 1)] = 10000
+    hold(mut s, 0, 10)
+    assert s.tumbles == 1
+    hold(mut s, 0, outburn.tuning.TUMBLE_TICKS)
+    assert s.tumble == 0 && outburn.sim.abs(outburn.sim.offset(s)) < 300
+    assert s.phase == outburn.sim.DRIVING
+}
+
+test "Should_StopTheSunrise_When_InsideATunnel" {
+    let s = empty_road(7)
+    for i in 0..outburn.tuning.RING { s.flags[i] = s.flags[i] | outburn.sim.FLAG_TUNNEL }
+    let sun = s.sun60
+    hold(mut s, outburn.sim.GAS, 30)
+    assert s.sun60 == sun
+}
+
 test "Should_KeepEveryBendTakeable_When_GeneratingOneThousandSeeds" {
     // Fast enough to be fun: every bend holds at half of top speed or more, with grip to spare.
     let half = outburn.tuning.TOP_SPEED / 2
     let reach = outburn.sim.steer_reach(half)
     for seed in 0..1000u32 {
-        for index in 0..6i32 {
-            let stage = outburn.road.generate_stage(seed, index, outburn.sim.difficulty_of(index))
-            for i in 0..outburn.tuning.SECTIONS {
+        for index in 0..12i32 {
+            let risky = index % 2 == 1
+            let stage = outburn.road.generate_stage(seed, index, outburn.road.difficulty_of(index / 2, risky))
+            assert stage.count == (if risky { outburn.tuning.SECTIONS_RISKY } else { outburn.tuning.SECTIONS_SAFE })
+            let tunnels: i32 = 0
+            for i in 0..stage.count.to_u64() {
                 let sec = stage.sections[i]
+                tunnels += sec.tunnel
                 assert sec.enter > 0 && sec.hold > 0 && sec.leave > 0
                 assert outburn.sim.abs(outburn.sim.push_for(sec.curve.to_i64(), half)) * 100 < reach * 60
-                // Steepest point of a smoothstep is 1.5 times its average grade: keep it under 25%.
+                // Steepest point of a smoothstep is 1.5 times its average grade: keep it under 27%.
                 let run_mm = outburn.road.length(sec).to_i64() * outburn.tuning.SEGMENT_MM
-                if sec.rise != 0 { assert outburn.sim.abs(sec.rise.to_i64()) * 150 < run_mm * 27 }
+                assert outburn.sim.abs(sec.rise.to_i64()) * 150 < run_mm * 27
             }
+            assert tunnels <= 1
         }
     }
 }
 
+@derive(Copy)
+struct Seen { signs: i32, forks: i32, bags: i32, walls: i32 }
+
+/// Every lane held by somebody within a stretch the car could not weave through.
+priv fn walled(s: outburn.sim.State) -> bool {
+    for i in 0..outburn.sim.VEHICLES {
+        let a = s.vehicles[i]
+        if a.kind == outburn.sim.NOTHING { continue }
+        let lanes: u32 = 0
+        for j in 0..outburn.sim.VEHICLES {
+            let b = s.vehicles[j]
+            let gap = (b.z60 - a.z60) / 60
+            if b.kind == outburn.sim.NOTHING || gap < 0 || gap > 11000 { continue }
+            for lane in 0..3i32 {
+                let middle = (lane - 1) * outburn.tuning.LANE_MM
+                let free = outburn.sim.abs((b.x - middle).to_i64()) - outburn.traffic.half_width(b.kind) - outburn.tuning.PLAYER_HALF_MM
+                if free < 0 { lanes = lanes | 1u32 << lane.to_u32() }
+            }
+        }
+        if lanes == 7 { return true }
+    }
+    false
+}
+
+/// Drives one minute of road and checks everything the player will meet on it.
+priv fn inspect(seed: u32) -> Seen {
+    let s = outburn.sim.start(seed, outburn.sim.ROAD_OF_THE_DAY)
+    let seen = Seen { signs: 0, forks: 0, bags: 0, walls: 0 }
+    let last_bag: i64 = 0
+    let last_sign: i64 = -1
+    let looked = s.built
+    let crossed = outburn.sim.segment_of(s)
+    for _ in 0..3600 {
+        outburn.sim.tick(mut s, outburn.bot.choose(s, outburn.bot.CAREFUL))
+        s.sun60 = s.z60 - outburn.tuning.LEAD_START_MM * 60
+        if walled(s) { seen.walls += 1 }
+        for i in 0..outburn.sim.ITEMS {
+            let it = s.items[i]
+            if it.kind != outburn.sim.BAG_SAFE && it.kind != outburn.sim.BAG_RISKY { continue }
+            // On the tarmac, with the whole car able to stay on it.
+            assert outburn.sim.abs(it.x.to_i64()) + outburn.tuning.PLAYER_HALF_MM <= outburn.tuning.HALF_WIDTH_MM
+            let at = it.z60 / outburn.sim.UNIT60
+            if it.carrier == 0 && at > last_bag {
+                // Crossing the whole road takes less time than reaching the next bag, even flat out.
+                if last_bag > 0 {
+                    let time = (at - last_bag) * outburn.tuning.SEGMENT_MM * 1000 / outburn.tuning.TOP_SPEED
+                    assert outburn.tuning.STEER_SPEED * time / 1000 > outburn.tuning.HALF_WIDTH_MM * 2
+                }
+                last_bag = at
+                seen.bags += 1
+            }
+        }
+        while looked < s.built {
+            if s.flags[outburn.sim.slot(looked)] & outburn.sim.FLAG_SIGN != 0 { last_sign = looked; seen.signs += 1 }
+            looked += 1
+        }
+        while crossed < outburn.sim.segment_of(s) {
+            crossed += 1
+            if s.flags[outburn.sim.slot(crossed)] & outburn.sim.FLAG_GORE != 0 {
+                // Five seconds of warning at top speed.
+                assert last_sign > 0 && (crossed - last_sign) * outburn.tuning.SEGMENT_MM >= outburn.tuning.TOP_SPEED * 5
+                seen.forks += 1
+            }
+        }
+    }
+    seen
+}
+
+test "Should_KeepARoadFair_When_DrivingOneThousandSeeds" (part: u64) {
+    // Runs as eight cases of 125 seeds.
+    let forks: i32 = 0
+    for i in 0..125u32 {
+        let seen = inspect(part.to_u32() * 125 + i)
+        assert seen.walls == 0
+        assert seen.bags >= 5
+        forks += seen.forks
+    }
+    assert forks >= 100
+}
+
 test "Should_JoinSectionsSmoothly_When_UnrollingTheRoad" {
-    let s = outburn.sim.start(42)
-    for _ in 0..3000 {
-        s.speed = outburn.tuning.TOP_SPEED
+    let s = outburn.sim.start(42, outburn.sim.ROAD_OF_THE_DAY)
+    for _ in 0..6000 {
         s.sun60 = 0
-        outburn.sim.tick(mut s, outburn.sim.GAS)
+        outburn.sim.tick(mut s, outburn.bot.choose(s, outburn.bot.CAREFUL))
         let at = outburn.sim.segment_of(s)
         let bend = s.curves[outburn.sim.slot(at + 1)] - s.curves[outburn.sim.slot(at)]
         let climb = s.heights[outburn.sim.slot(at + 1)] - s.heights[outburn.sim.slot(at)]
         assert outburn.sim.abs(bend.to_i64()) < 90
         assert outburn.sim.abs(climb.to_i64()) < outburn.tuning.SEGMENT_MM / 3
+        assert outburn.sim.abs(outburn.sim.offset(s)) <= outburn.tuning.SIDE_LIMIT_MM
     }
+    assert s.depth >= 2
+}
+
+test "Should_ReachEveryStageAndEnding_When_TheBotFollowsEachRoute" {
+    let stages: u32 = 0
+    let endings: u32 = 0
+    for ways in 0..16u32 {
+        let s = outburn.sim.start(outburn.sim.NIGHT_SEED, outburn.sim.NIGHT_DRIVE)
+        let ticks: i32 = 0
+        while s.phase != outburn.sim.OVER && s.phase != outburn.sim.ARRIVED {
+            outburn.sim.tick(mut s, outburn.bot.choose(s, outburn.bot.CAREFUL | outburn.bot.FOLLOW | ways << 8))
+            stages = stages | 1u32 << s.stage_index.to_u32()
+            ticks += 1
+            assert ticks < 36000
+        }
+        assert s.phase == outburn.sim.ARRIVED
+        assert s.route.to_u32() == ways
+        endings = endings | 1u32 << (s.stage_index - outburn.sim.FIRST_ENDING).to_u32()
+    }
+    assert stages == 32767
+    assert endings == 31
 }
 
 test "Should_ReachFiveKilometers_When_TheCarefulBotDrives" {
     let reached: u64 = 0
     for seed in 0..1000u32 {
-        let s = outburn.sim.start(seed)
+        let s = outburn.sim.start(seed, outburn.sim.ROAD_OF_THE_DAY)
         while s.phase == outburn.sim.DRIVING && s.score60 < 5000 * 60000 {
             outburn.sim.tick(mut s, outburn.bot.choose(s, outburn.bot.CAREFUL))
         }

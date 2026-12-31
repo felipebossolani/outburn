@@ -12,6 +12,7 @@ Package {
         "outburn_bot"
         "outburn_view"
         "outburn_road"
+        "outburn_things"
         "outburn_hash"
     ] }
 }

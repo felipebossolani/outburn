@@ -1,16 +1,20 @@
 /// Simple drivers. They see only what a player sees, and they prove the road is fair.
 namespace outburn.bot
 
-/// Holds the middle and brakes for bends that are too fast.
+/// Picks clean lanes, brakes for bends and spends blood on easy road.
 pub const CAREFUL: u32 = 0
 /// Same hands, no brake pedal.
 pub const NEVER_BRAKES: u32 = 1
-/// A first-time player: no anticipation, corrects late, brakes only once on the dirt.
+/// A first-time player: late reactions, no anticipation.
 pub const NOVICE: u32 = 2
+/// Same as CAREFUL, but the turbo button stays untouched.
+pub const NEVER_TURBO: u32 = 3
+/// Added to a kind to follow the way bits stored above it (bit 8 is the first fork, 1 is right).
+pub const FOLLOW: u32 = 128
 
 priv fn too_fast_ahead(s: outburn.sim.State) -> bool {
     let seg = outburn.sim.segment_of(s)
-    let look = clamp_look(s.speed * 7 / 10 / outburn.tuning.SEGMENT_MM)
+    let look = outburn.sim.clamp(s.speed * 7 / 10 / outburn.tuning.SEGMENT_MM, 2, 40)
     let reach = outburn.sim.steer_reach(s.speed) * 88 / 100
     for i in 0..look {
         let curve = s.curves[outburn.sim.slot(seg + i)].to_i64()
@@ -19,21 +23,109 @@ priv fn too_fast_ahead(s: outburn.sim.State) -> bool {
     false
 }
 
-priv fn clamp_look(segments: i64) -> i64 { outburn.sim.clamp(segments, 2, 40) }
+/// No bend worth worrying about for as long as a turbo lasts.
+priv fn easy_ahead(s: outburn.sim.State) -> bool {
+    let seg = outburn.sim.segment_of(s)
+    for i in 0..45i64 {
+        if seg + i >= s.built { return true }
+        if outburn.sim.abs(s.curves[outburn.sim.slot(seg + i)].to_i64()) > 260 { return false }
+    }
+    true
+}
+
+/// How bad it is to drive at `x` from the middle for the next moments; lower is better.
+priv fn cost_of(s: outburn.sim.State, x: i64, here: i64) -> i64 {
+    let cost = outburn.sim.abs(x - here) / 12
+    for i in 0..outburn.sim.VEHICLES {
+        let v = s.vehicles[i]
+        if v.kind == outburn.sim.NOTHING { continue }
+        let gap = (v.z60 - s.z60) / 60
+        let closing = s.speed - v.speed.to_i64()
+        if gap < -5000 || gap > 10000 + closing * 24 / 10 { continue }
+        let wide = outburn.traffic.half_width(v.kind) + outburn.tuning.PLAYER_HALF_MM + 350
+        let near = outburn.sim.abs(v.x.to_i64() - x) < wide
+        let soon = v.signal > 0 && outburn.sim.abs(v.target_x.to_i64() - x) < wide || v.x != v.target_x && outburn.sim.abs(v.target_x.to_i64() - x) < wide
+        if near || soon { cost += 6000 - outburn.sim.clamp(gap / 40, 0, 4000) }
+    }
+    for i in 0..outburn.sim.ITEMS {
+        let it = s.items[i]
+        let gap = (it.z60 - s.z60) / 60
+        if it.kind == outburn.sim.NOTHING || gap < 0 || gap > s.speed * 2 { continue }
+        if outburn.sim.abs(it.x.to_i64() - x) < 1500 {
+            if it.kind == outburn.sim.CRATE { cost += 2500 } else { cost -= 900 }
+        }
+    }
+    cost
+}
+
+priv fn fork_goal(s: outburn.sim.State, kind: u32) -> i64 {
+    if kind & FOLLOW != 0 && s.depth < 20 {
+        return if kind >> (8 + s.depth.to_u32()) & 1 == 1 { 1 } else { -1 }
+    }
+    // Left alone, the bots take the longer and safer way.
+    -s.stage.risky_side.to_i64()
+}
+
+priv fn best_place(s: outburn.sim.State, here: i64) -> i64 {
+    let best: i64 = 0
+    let least: i64 = std.i64.MAX
+    for lane in -2..=2i64 {
+        let x = lane * 2200
+        let cost = cost_of(s, x, here)
+        if cost < least {
+            least = cost
+            best = x
+        }
+    }
+    best
+}
+
+priv fn blocked(s: outburn.sim.State, here: i64) -> bool {
+    for i in 0..outburn.sim.VEHICLES {
+        let v = s.vehicles[i]
+        if v.kind == outburn.sim.NOTHING { continue }
+        let gap = (v.z60 - s.z60) / 60
+        let closing = s.speed - v.speed.to_i64()
+        if gap <= 0 || closing <= 0 || gap > 7000 + closing * 7 / 10 { continue }
+        if outburn.sim.abs(v.x.to_i64() - here) < outburn.traffic.half_width(v.kind) + outburn.tuning.PLAYER_HALF_MM + 100 { return true }
+    }
+    false
+}
 
 priv fn novice(s: outburn.sim.State) -> u32 {
-    let x = s.x60 / 60
-    let side: u32 = if x > 2600 { outburn.sim.LEFT } else if x < -2600 { outburn.sim.RIGHT } else { 0 }
+    let x = outburn.sim.offset(s)
+    let dodge: i64 = 0
+    for i in 0..outburn.sim.VEHICLES {
+        let v = s.vehicles[i]
+        let gap = (v.z60 - s.z60) / 60
+        if v.kind == outburn.sim.NOTHING || gap < 0 || gap > 42000 { continue }
+        if outburn.sim.abs(v.x.to_i64() - x) < 2600 { dodge = if v.x > 0 || v.x == 0 && x < 0 { -4400 } else { 4400 } }
+    }
+    let want = if dodge != 0 { dodge } else if outburn.sim.abs(x) < 2600 { x } else { 0 }
+    let side: u32 = if x > want + 700 { outburn.sim.LEFT } else if x < want - 700 { outburn.sim.RIGHT } else { 0 }
     let pedal: u32 = if outburn.sim.off_road(s) && s.speed > 45000 { outburn.sim.BRAKE } else { outburn.sim.GAS }
-    side | pedal
+    let boost: u32 = if s.blood >= outburn.tuning.CHARGE && s.ticks % 240 == 0 { outburn.sim.TURBO } else { 0 }
+    side | pedal | boost
 }
 
 pub fn choose(s: outburn.sim.State, kind: u32) -> u32 {
-    if kind == NOVICE { return novice(s) }
-    let reach = outburn.sim.steer_reach(s.speed) + 1
-    let want = s.push - s.x60 / 60 * 3
+    let who = kind & 127
+    if who == NOVICE { return novice(s) }
+    let here = outburn.sim.offset(s)
+    let to_lock = outburn.sim.lock_at(s) - outburn.sim.segment_of(s)
+    let forking = to_lock > 0 && to_lock < 46
+    let goal = if forking { fork_goal(s, kind) * 4000 } else { best_place(s, here) }
+    // Inside a fork the car aims from the old middle until its road splits off.
+    let place = if forking { s.x60 / 60 - s.centers[outburn.sim.slot(outburn.sim.segment_of(s))].to_i64() } else { here }
+    let drift = outburn.sim.middle_at(s, s.z60 + outburn.sim.UNIT60, outburn.sim.side_here(s)) - outburn.sim.middle_at(s, s.z60, outburn.sim.side_here(s))
+    let follow = if forking { 0 } else { drift * s.speed / outburn.tuning.SEGMENT_MM }
+    let reach = outburn.sim.reach_here(s) + 1
+    let want = s.push + (goal - place) * 3 + follow
     let target = outburn.sim.clamp(want * outburn.tuning.STEER_FULL / reach, -outburn.tuning.STEER_FULL, outburn.tuning.STEER_FULL)
     let side: u32 = if s.steer < target - 60 { outburn.sim.RIGHT } else if s.steer > target + 60 { outburn.sim.LEFT } else { 0 }
-    let pedal: u32 = if kind == CAREFUL && too_fast_ahead(s) { outburn.sim.BRAKE } else { outburn.sim.GAS }
-    side | pedal
+    let slow = who != NEVER_BRAKES && (too_fast_ahead(s) || blocked(s, here))
+    let pedal: u32 = if slow { outburn.sim.BRAKE } else { outburn.sim.GAS }
+    let ready = s.blood >= outburn.tuning.CHARGE && s.turbo == 0 && s.speed > 50000
+    let boost: u32 = if who != NEVER_TURBO && ready && easy_ahead(s) && !slow && !forking { outburn.sim.TURBO } else { 0 }
+    side | pedal | boost
 }

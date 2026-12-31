@@ -5,7 +5,7 @@ namespace outburn.wasm
 pub fn state_size() -> u32 { std.mem.size_of<outburn.sim.State>().to_u32() }
 
 @export("outburn_new")
-pub fn new_run(mut s: outburn.sim.State, seed: u32) { s = outburn.sim.start(seed) }
+pub fn new_run(mut s: outburn.sim.State, seed: u32, mode: i32) { s = outburn.sim.start(seed, mode) }
 
 @export("outburn_tick")
 pub fn tick(mut s: outburn.sim.State, input: u32) { outburn.sim.tick(mut s, input) }
@@ -13,10 +13,15 @@ pub fn tick(mut s: outburn.sim.State, input: u32) { outburn.sim.tick(mut s, inpu
 @export("outburn_bot")
 pub fn bot(s: outburn.sim.State, kind: u32) -> u32 { outburn.bot.choose(s, kind) }
 
+/// Distance in segments, capped so that "no fork ahead" still fits 32 bits.
+priv fn segments_to(s: outburn.sim.State, at: i64) -> i32 {
+    outburn.sim.clamp(at - outburn.sim.segment_of(s), -1, 100000).to_i32()
+}
+
 /// Fills `out` in the order of `VIEW` in web/js/engine.js.
 @export("outburn_view")
 pub fn view_state(s: outburn.sim.State, mut out: [i32]) {
-    let unit = outburn.tuning.SEGMENT_MM * 60
+    let unit = outburn.sim.UNIT60
     out[0] = s.phase
     out[1] = (s.z60 / unit).to_i32()
     out[2] = (s.z60 % unit / 60).to_i32()
@@ -34,27 +39,89 @@ pub fn view_state(s: outburn.sim.State, mut out: [i32]) {
     out[13] = (s.heading % 1000000000).to_i32()
     out[14] = outburn.tuning.TOP_SPEED.to_i32()
     out[15] = outburn.sim.reach_here(s).to_i32()
+    out[16] = outburn.sim.flags_here(s) / outburn.sim.LANDSCAPE_UNIT
+    out[17] = s.depth
+    out[18] = s.route
+    out[19] = s.blood
+    out[20] = s.turbo
+    out[21] = s.garlic
+    out[22] = s.bump
+    out[23] = s.tumble
+    out[24] = s.mercy
+    out[25] = s.bags
+    out[26] = s.nears
+    out[27] = s.bumps
+    out[28] = s.tumbles
+    out[29] = s.turbos
+    out[30] = s.garlics
+    out[31] = if outburn.sim.in_tunnel(s) { 1 } else { 0 }
+    out[32] = segments_to(s, outburn.sim.lock_at(s))
+    out[33] = s.stage.risky_side
+    out[34] = outburn.sim.landscape_of(s.mode, s.seed, outburn.sim.next_index(s, -1))
+    out[35] = outburn.sim.landscape_of(s.mode, s.seed, outburn.sim.next_index(s, 1))
+    out[36] = segments_to(s, s.finish_at)
+    out[37] = s.stage_index
+    out[38] = outburn.sim.offset(s).to_i32()
+    out[39] = s.way
 }
 
-/// Writes `curve, height` pairs from BEHIND segments behind the car to AHEAD segments in front.
+/// Six numbers per segment, from BEHIND segments behind the car to AHEAD in front:
+/// curve, height, middle, split, flags, object. Returns how many segments exist.
 @export("outburn_road")
-pub fn road(s: outburn.sim.State, mut out: [i32]) {
+pub fn road(s: outburn.sim.State, mut out: [i32]) -> u32 {
     let first = outburn.sim.segment_of(s) - outburn.tuning.BEHIND
-    let count = outburn.tuning.BEHIND + outburn.tuning.AHEAD
+    let count = outburn.sim.clamp(s.built - first, 0, outburn.tuning.BEHIND + outburn.tuning.AHEAD)
     for i in 0..count {
         let at = outburn.sim.slot(first + i)
-        let to = i.to_u64() * 2
+        let to = i.to_u64() * 6
         out[to] = s.curves[at]
         out[to + 1] = s.heights[at]
+        out[to + 2] = s.centers[at]
+        out[to + 3] = s.splits[at]
+        out[to + 4] = s.flags[at]
+        out[to + 5] = s.objects[at]
     }
+    count.to_u32()
+}
+
+/// Five numbers per thing on the road: kind, distance ahead, sideways place, state, slot.
+/// The state of a vehicle is its look, plus 16 when it signals left or 32 when right.
+@export("outburn_things")
+pub fn things(s: outburn.sim.State, mut out: [i32]) -> u32 {
+    let n: u64 = 0
+    for i in 0..outburn.sim.VEHICLES {
+        let v = s.vehicles[i]
+        if v.kind == outburn.sim.NOTHING { continue }
+        let blink = if v.signal == 0 && v.x == v.target_x { 0 } else if v.target_x < v.x { 16 } else { 32 }
+        out[n * 5] = v.kind
+        out[n * 5 + 1] = ((v.z60 - s.z60) / 60).to_i32()
+        out[n * 5 + 2] = outburn.traffic.place_of(s, v.z60, v.x).to_i32()
+        out[n * 5 + 3] = v.look + blink
+        out[n * 5 + 4] = i.to_i32()
+        n += 1
+    }
+    for i in 0..outburn.sim.ITEMS {
+        let it = s.items[i]
+        if it.kind == outburn.sim.NOTHING { continue }
+        out[n * 5] = it.kind
+        out[n * 5 + 1] = ((it.z60 - s.z60) / 60).to_i32()
+        out[n * 5 + 2] = outburn.traffic.place_of(s, it.z60, it.x).to_i32()
+        out[n * 5 + 3] = 0
+        out[n * 5 + 4] = i.to_i32() + 100
+        n += 1
+    }
+    n.to_u32()
 }
 
 /// Fingerprint of a run, to compare the native and the WebAssembly builds.
 @overflow(wrap)
 pub fn fingerprint(s: outburn.sim.State) -> u32 {
     let h: u64 = 0xcbf29ce484222325
-    let parts: [i64; 8] = [s.z60, s.sun60, s.x60, s.speed, s.steer, s.heading, s.built, s.base_height.to_i64()]
-    for i in 0..8u64 {
+    let parts: [i64; 10] = [
+        s.z60, s.sun60, s.x60, s.speed, s.steer, s.heading, s.built, s.base_height.to_i64(),
+        s.blood.to_i64() + s.nears.to_i64() * 100 + s.bumps.to_i64() * 10000, s.vehicles[0].z60,
+    ]
+    for i in 0..10u64 {
         let sign: u64 = if parts[i] < 0 { 1 } else { 0 }
         h = (h ^ (outburn.sim.abs(parts[i]).to_u64() * 2 + sign)) * 0x100000001b3
         h = h ^ (h >> 29)
