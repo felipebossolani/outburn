@@ -16,10 +16,6 @@ export function pickLanguage({ query, saved, preferred }) {
   return 'en';
 }
 
-export function savedLanguage() {
-  try { return localStorage.getItem('outburn.lang'); } catch { return null; }
-}
-
 export async function loadCopy(language) {
   const response = await fetch(`i18n/${language}.json`);
   if (!response.ok) throw new Error(`missing copy for ${language}`);
@@ -33,6 +29,7 @@ export async function loadCopy(language) {
     number: (value, digits = 0) => new Intl.NumberFormat(language, {
       minimumFractionDigits: digits, maximumFractionDigits: digits,
     }).format(value),
+    date: (value) => new Intl.DateTimeFormat(language, { dateStyle: 'medium', timeZone: 'UTC' }).format(value),
   };
 }
 
