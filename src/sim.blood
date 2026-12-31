@@ -1,0 +1,196 @@
+/// The simulation: car, road ring and sunrise. One call to `tick` is 1/60 s.
+namespace outburn.sim
+
+pub const LEFT: u32 = 1
+pub const RIGHT: u32 = 2
+pub const GAS: u32 = 4
+pub const BRAKE: u32 = 8
+
+pub const DRIVING: i32 = 0
+pub const BURNING: i32 = 1
+pub const OVER: i32 = 2
+
+/// Flat and pointer-free: JavaScript owns the bytes, only this package reads or writes them.
+/// Fields ending in `60` hold millimetres times 60, so adding a speed once per tick is exact.
+@repr(C)
+@derive(Eq)
+pub struct State {
+    pub z60: i64
+    pub sun60: i64
+    pub score60: i64
+    /// Bend travelled so far; the renderer turns it into the heading of the horizon.
+    pub heading: i64
+    pub speed: i64
+    pub sun_speed: i64
+    pub x60: i64
+    pub steer: i64
+    pub push: i64
+    pub built: i64
+    pub seed: u32
+    pub ticks: i32
+    pub phase: i32
+    pub burn: i32
+    pub stage_index: i32
+    pub section: i32
+    pub step: i32
+    pub base_height: i32
+    pub stage: outburn.road.Stage
+    pub curves: [i32; 256]
+    pub heights: [i32; 256]
+}
+
+pub fn abs(v: i64) -> i64 { if v < 0 { -v } else { v } }
+pub fn clamp(v: i64, lo: i64, hi: i64) -> i64 { if v < lo { lo } else if v > hi { hi } else { v } }
+
+pub fn slot(segment: i64) -> u64 { (segment % outburn.tuning.RING.to_i64()).to_u64() }
+
+pub fn difficulty_of(index: i32) -> i32 {
+    clamp((index * outburn.tuning.DIFFICULTY_PER_STAGE).to_i64(), 0, 100).to_i32()
+}
+
+priv fn build_segment(mut s: State) {
+    let sec = s.stage.sections[s.section.to_u64()]
+    let at = slot(s.built)
+    s.curves[at] = outburn.road.curve_at(sec, s.step)
+    s.heights[at] = s.base_height + outburn.road.rise_at(sec, s.step)
+    s.built += 1
+    s.step += 1
+    if s.step >= outburn.road.length(sec) {
+        s.base_height += sec.rise
+        s.step = 0
+        s.section += 1
+        if s.section >= outburn.tuning.SECTIONS.to_i32() {
+            s.section = 0
+            s.stage_index += 1
+            s.stage = outburn.road.generate_stage(s.seed, s.stage_index, difficulty_of(s.stage_index))
+        }
+    }
+}
+
+priv fn build_ahead(mut s: State) {
+    let want = segment_of(s) + outburn.tuning.AHEAD + 2
+    while s.built < want { build_segment(mut s) }
+}
+
+/// Every run starts BEHIND segments into the ring, so the mirror always has road to show.
+pub fn start(seed: u32) -> State {
+    let z60 = outburn.tuning.BEHIND * outburn.tuning.SEGMENT_MM * 60
+    let s = State {
+        z60,
+        sun60: z60 - outburn.tuning.LEAD_START_MM * 60,
+        score60: 0,
+        heading: 0,
+        speed: outburn.tuning.START_SPEED,
+        sun_speed: outburn.tuning.SUN_SPEED,
+        x60: 0,
+        steer: 0,
+        push: 0,
+        built: outburn.tuning.BEHIND,
+        seed,
+        ticks: 0,
+        phase: DRIVING,
+        burn: 0,
+        stage_index: 0,
+        section: 0,
+        step: 0,
+        base_height: 0,
+        stage: outburn.road.generate_stage(seed, 0, 0),
+        curves: [0; 256],
+        heights: [0; 256],
+    }
+    build_ahead(mut s)
+    s
+}
+
+pub fn segment_of(s: State) -> i64 { s.z60 / (outburn.tuning.SEGMENT_MM * 60) }
+
+/// Bend under the car, blended between two segments so the push never jumps.
+pub fn curve_here(s: State) -> i64 {
+    let seg = segment_of(s)
+    let unit = outburn.tuning.SEGMENT_MM * 60
+    let part = s.z60 % unit
+    let a = s.curves[slot(seg)].to_i64()
+    let b = s.curves[slot(seg + 1)].to_i64()
+    a + (b - a) * part / unit
+}
+
+pub fn push_for(curve: i64, speed: i64) -> i64 { curve * speed * speed / outburn.tuning.PUSH_DIVISOR }
+
+pub fn steer_reach(speed: i64) -> i64 {
+    let grip = clamp(speed, 0, outburn.tuning.STEER_GRIP_SPEED)
+    outburn.tuning.STEER_SPEED * grip / outburn.tuning.STEER_GRIP_SPEED
+}
+
+/// Sideways speed the tyres can give right now.
+pub fn reach_here(s: State) -> i64 {
+    let reach = steer_reach(s.speed)
+    if off_road(s) { reach * outburn.tuning.OFFROAD_GRIP / 100 } else { reach }
+}
+
+pub fn off_road(s: State) -> bool { abs(s.x60) > outburn.tuning.HALF_WIDTH_MM * 60 }
+
+pub fn lead_mm(s: State) -> i64 { clamp((s.z60 - s.sun60) / 60, 0, outburn.tuning.LEAD_FULL_MM) }
+
+priv fn steer_toward(now: i64, target: i64) -> i64 {
+    // Letting go or changing side is quicker than winding on.
+    let rate = if target == 0 || (now > 0) != (target > 0) { outburn.tuning.STEER_OUT } else { outburn.tuning.STEER_IN }
+    now + clamp(target - now, -rate, rate)
+}
+
+priv fn drive(mut s: State, input: u32) {
+    let left = input & LEFT != 0
+    let right = input & RIGHT != 0
+    let target: i64 = if left == right { 0 } else if left { -outburn.tuning.STEER_FULL } else { outburn.tuning.STEER_FULL }
+    s.steer = steer_toward(s.steer, target)
+
+    if input & BRAKE != 0 {
+        s.speed -= outburn.tuning.BRAKE
+    } else if input & GAS != 0 {
+        s.speed += outburn.tuning.ACCEL_LOW - outburn.tuning.ACCEL_FADE * s.speed / outburn.tuning.TOP_SPEED
+    } else {
+        s.speed -= outburn.tuning.COAST
+    }
+    if off_road(s) && s.speed > outburn.tuning.OFFROAD_SPEED {
+        s.speed = clamp(s.speed - outburn.tuning.OFFROAD_DRAG, outburn.tuning.OFFROAD_SPEED, outburn.tuning.TOP_SPEED)
+    }
+    s.speed = clamp(s.speed, 0, outburn.tuning.TOP_SPEED)
+}
+
+priv fn roll(mut s: State) {
+    let curve = curve_here(s)
+    s.push = push_for(curve, s.speed)
+    let side = s.steer * reach_here(s) / outburn.tuning.STEER_FULL - s.push
+    let limit = outburn.tuning.SIDE_LIMIT_MM * 60
+    s.x60 = clamp(s.x60 + side, -limit, limit)
+    s.heading += curve * s.speed / 1000
+    s.z60 += s.speed
+    build_ahead(mut s)
+}
+
+priv fn move_sun(mut s: State) {
+    s.sun60 += s.sun_speed
+    if s.ticks.to_i64() % outburn.tuning.TICKS_PER_SECOND == 0 { s.sun_speed += outburn.tuning.SUN_GAIN }
+    let floor = s.z60 - outburn.tuning.LEAD_FULL_MM * 60
+    if s.sun60 < floor { s.sun60 = floor }
+    if s.sun60 >= s.z60 { s.phase = BURNING }
+}
+
+pub fn tick(mut s: State, input: u32) {
+    if s.phase == OVER { return }
+    s.ticks += 1
+    if s.phase == DRIVING {
+        drive(mut s, input)
+        roll(mut s)
+        s.score60 = s.z60 - outburn.tuning.BEHIND * outburn.tuning.SEGMENT_MM * 60
+        move_sun(mut s)
+    } else {
+        // Nobody is at the wheel any more.
+        s.steer = steer_toward(s.steer, 0)
+        s.speed = clamp(s.speed - outburn.tuning.BURN_BRAKE, 0, outburn.tuning.TOP_SPEED)
+        s.push = 0
+        s.z60 += s.speed
+        build_ahead(mut s)
+        s.burn += 1
+        if s.burn >= outburn.tuning.BURN_TICKS && s.speed == 0 { s.phase = OVER }
+    }
+}

@@ -1,0 +1,119 @@
+namespace outburn.sim_tests
+
+priv fn run(seed: u32, kind: u32, ticks: i32) -> outburn.sim.State {
+    let s = outburn.sim.start(seed)
+    for _ in 0..ticks {
+        if s.phase == outburn.sim.OVER { return s }
+        outburn.sim.tick(mut s, outburn.bot.choose(s, kind))
+    }
+    s
+}
+
+priv fn hold(mut s: outburn.sim.State, input: u32, ticks: i32) {
+    for _ in 0..ticks { outburn.sim.tick(mut s, input) }
+}
+
+test "Should_EndInTheSameState_When_SeedAndInputsMatch" {
+    for seed in 0..20u32 {
+        assert run(seed, outburn.bot.CAREFUL, 3000) == run(seed, outburn.bot.CAREFUL, 3000)
+    }
+}
+
+test "Should_MatchTheWasmBuild_When_RunningTheGoldenRun" {
+    // tests/engine.test.mjs replays the same run on the WebAssembly module.
+    assert outburn.wasm.fingerprint(run(1986, outburn.bot.CAREFUL, 3600)) == GOLDEN
+}
+
+const GOLDEN: u32 = 698683159
+
+test "Should_GainLead_When_DrivingFast" {
+    let s = outburn.sim.start(7)
+    s.speed = outburn.tuning.TOP_SPEED
+    let before = outburn.sim.lead_mm(s)
+    hold(mut s, outburn.sim.GAS, 60)
+    assert outburn.sim.lead_mm(s) > before
+}
+
+test "Should_LoseLead_When_Braking" {
+    let s = outburn.sim.start(7)
+    let before = outburn.sim.lead_mm(s)
+    hold(mut s, outburn.sim.BRAKE, 120)
+    assert outburn.sim.lead_mm(s) < before
+    assert s.speed == 0
+}
+
+test "Should_BurnThenStop_When_LeadReachesZero" {
+    let s = outburn.sim.start(7)
+    let ticks: i32 = 0
+    while s.phase == outburn.sim.DRIVING && ticks < 7200 {
+        outburn.sim.tick(mut s, 0)
+        ticks += 1
+    }
+    assert s.phase == outburn.sim.BURNING
+    let score = s.score60
+    hold(mut s, outburn.sim.GAS, 600)
+    assert s.phase == outburn.sim.OVER
+    assert s.speed == 0
+    assert s.score60 == score
+}
+
+test "Should_SlowDown_When_OffTheRoad" {
+    let s = outburn.sim.start(7)
+    s.speed = outburn.tuning.TOP_SPEED
+    s.x60 = outburn.tuning.SIDE_LIMIT_MM * 60
+    hold(mut s, outburn.sim.GAS | outburn.sim.RIGHT, 90)
+    assert s.speed < outburn.tuning.TOP_SPEED * 6 / 10
+    assert s.speed >= outburn.tuning.OFFROAD_SPEED
+}
+
+test "Should_PushOutward_When_BendingFast" {
+    assert outburn.sim.push_for(400, 60000) > outburn.sim.push_for(400, 40000)
+    assert outburn.sim.push_for(-400, 60000) < 0
+    // A hard bend at top speed beats full steer, so lifting matters.
+    assert outburn.sim.push_for(outburn.tuning.CURVE_HARD.to_i64(), outburn.tuning.TOP_SPEED) > outburn.tuning.STEER_SPEED
+}
+
+test "Should_KeepEveryBendTakeable_When_GeneratingOneThousandSeeds" {
+    // Fast enough to be fun: every bend holds at half of top speed or more, with grip to spare.
+    let half = outburn.tuning.TOP_SPEED / 2
+    let reach = outburn.sim.steer_reach(half)
+    for seed in 0..1000u32 {
+        for index in 0..6i32 {
+            let stage = outburn.road.generate_stage(seed, index, outburn.sim.difficulty_of(index))
+            for i in 0..outburn.tuning.SECTIONS {
+                let sec = stage.sections[i]
+                assert sec.enter > 0 && sec.hold > 0 && sec.leave > 0
+                assert outburn.sim.abs(outburn.sim.push_for(sec.curve.to_i64(), half)) * 100 < reach * 60
+                // Steepest point of a smoothstep is 1.5 times its average grade: keep it under 25%.
+                let run_mm = outburn.road.length(sec).to_i64() * outburn.tuning.SEGMENT_MM
+                if sec.rise != 0 { assert outburn.sim.abs(sec.rise.to_i64()) * 150 < run_mm * 27 }
+            }
+        }
+    }
+}
+
+test "Should_JoinSectionsSmoothly_When_UnrollingTheRoad" {
+    let s = outburn.sim.start(42)
+    for _ in 0..3000 {
+        s.speed = outburn.tuning.TOP_SPEED
+        s.sun60 = 0
+        outburn.sim.tick(mut s, outburn.sim.GAS)
+        let at = outburn.sim.segment_of(s)
+        let bend = s.curves[outburn.sim.slot(at + 1)] - s.curves[outburn.sim.slot(at)]
+        let climb = s.heights[outburn.sim.slot(at + 1)] - s.heights[outburn.sim.slot(at)]
+        assert outburn.sim.abs(bend.to_i64()) < 90
+        assert outburn.sim.abs(climb.to_i64()) < outburn.tuning.SEGMENT_MM / 3
+    }
+}
+
+test "Should_ReachFiveKilometers_When_TheCarefulBotDrives" {
+    let reached: u64 = 0
+    for seed in 0..1000u32 {
+        let s = outburn.sim.start(seed)
+        while s.phase == outburn.sim.DRIVING && s.score60 < 5000 * 60000 {
+            outburn.sim.tick(mut s, outburn.bot.choose(s, outburn.bot.CAREFUL))
+        }
+        if s.score60 >= 5000 * 60000 { reached += 1 }
+    }
+    assert reached >= 950
+}

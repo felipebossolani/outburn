@@ -1,0 +1,17 @@
+/// The Outburn simulation: every game rule, no host access, integers only.
+Package {
+    name: "outburn"
+    src: "src"
+    toolchain: "0.0.28"
+    deps: []
+    caps: []
+    ffi: Ffi { symbols: [
+        "outburn_state_size"
+        "outburn_new"
+        "outburn_tick"
+        "outburn_bot"
+        "outburn_view"
+        "outburn_road"
+        "outburn_hash"
+    ] }
+}

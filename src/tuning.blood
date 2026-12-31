@@ -1,0 +1,66 @@
+/// Every number that shapes the feel of the game lives in this file.
+///
+/// Units: lengths are millimetres, speeds are millimetres per second, and accelerations are
+/// millimetres per second gained in one tick. One tick is 1/60 s.
+namespace outburn.tuning
+
+pub const TICKS_PER_SECOND: i64 = 60
+
+// Road
+pub const SEGMENT_MM: i64 = 4000
+pub const HALF_WIDTH_MM: i64 = 6000
+pub const SECTIONS: u64 = 16
+/// Segments given to the renderer: ahead of the car, and behind it for the mirror.
+pub const AHEAD: i64 = 150
+pub const BEHIND: i64 = 40
+/// Size of the ring that holds the built road. Power of two, larger than AHEAD + BEHIND.
+pub const RING: u64 = 256
+/// Opening straight, in segments, so a run never starts inside a curve.
+pub const OPENING: i32 = 30
+
+// Curves: bend strength in thousandths, positive to the right.
+pub const CURVE_EASY: i32 = 220
+pub const CURVE_MEDIUM: i32 = 400
+pub const CURVE_HARD: i32 = 620
+/// Smallest and tallest climb or drop of one hilly section.
+pub const RISE_MIN_MM: i32 = 14000
+pub const RISE_MAX_MM: i32 = 38000
+/// Difficulty grows by this much per stage, up to 100.
+pub const DIFFICULTY_PER_STAGE: i32 = 18
+
+// Car
+pub const TOP_SPEED: i64 = 70000
+pub const START_SPEED: i64 = 24000
+pub const ACCEL_LOW: i64 = 340
+/// Part of ACCEL_LOW lost at top speed.
+pub const ACCEL_FADE: i64 = 290
+pub const COAST: i64 = 110
+pub const BRAKE: i64 = 700
+pub const OFFROAD_DRAG: i64 = 950
+/// Dirt never slows the car below this speed, so nobody gets stuck.
+pub const OFFROAD_SPEED: i64 = 22000
+/// Share of steering left on dirt, in percent. It makes riding the edge of a bend a bad deal.
+pub const OFFROAD_GRIP: i64 = 45
+pub const SIDE_LIMIT_MM: i64 = 11000
+
+// Steering: `steer` runs from -STEER_FULL to STEER_FULL.
+pub const STEER_FULL: i64 = 1024
+pub const STEER_IN: i64 = 92
+pub const STEER_OUT: i64 = 140
+/// Sideways speed at full steer.
+pub const STEER_SPEED: i64 = 11500
+/// Below this speed steering loses strength in proportion.
+pub const STEER_GRIP_SPEED: i64 = 26000
+/// Outward push is curve * speed^2 / PUSH_DIVISOR. A hard curve at top speed pushes more than
+/// full steer can answer, so it asks the player to lift or brake.
+pub const PUSH_DIVISOR: i64 = 150000000
+
+// Sun
+/// Lead that counts as 100%. The sunrise never falls further behind than this.
+pub const LEAD_FULL_MM: i64 = 750000
+pub const LEAD_START_MM: i64 = 700000
+pub const SUN_SPEED: i64 = 54000
+/// The sunrise gains this much speed every second.
+pub const SUN_GAIN: i64 = 170
+pub const BURN_BRAKE: i64 = 420
+pub const BURN_TICKS: i32 = 170

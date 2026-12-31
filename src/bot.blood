@@ -1,0 +1,39 @@
+/// Simple drivers. They see only what a player sees, and they prove the road is fair.
+namespace outburn.bot
+
+/// Holds the middle and brakes for bends that are too fast.
+pub const CAREFUL: u32 = 0
+/// Same hands, no brake pedal.
+pub const NEVER_BRAKES: u32 = 1
+/// A first-time player: no anticipation, corrects late, brakes only once on the dirt.
+pub const NOVICE: u32 = 2
+
+priv fn too_fast_ahead(s: outburn.sim.State) -> bool {
+    let seg = outburn.sim.segment_of(s)
+    let look = clamp_look(s.speed * 7 / 10 / outburn.tuning.SEGMENT_MM)
+    let reach = outburn.sim.steer_reach(s.speed) * 88 / 100
+    for i in 0..look {
+        let curve = s.curves[outburn.sim.slot(seg + i)].to_i64()
+        if outburn.sim.abs(outburn.sim.push_for(curve, s.speed)) > reach { return true }
+    }
+    false
+}
+
+priv fn clamp_look(segments: i64) -> i64 { outburn.sim.clamp(segments, 2, 40) }
+
+priv fn novice(s: outburn.sim.State) -> u32 {
+    let x = s.x60 / 60
+    let side: u32 = if x > 2600 { outburn.sim.LEFT } else if x < -2600 { outburn.sim.RIGHT } else { 0 }
+    let pedal: u32 = if outburn.sim.off_road(s) && s.speed > 45000 { outburn.sim.BRAKE } else { outburn.sim.GAS }
+    side | pedal
+}
+
+pub fn choose(s: outburn.sim.State, kind: u32) -> u32 {
+    if kind == NOVICE { return novice(s) }
+    let reach = outburn.sim.steer_reach(s.speed) + 1
+    let want = s.push - s.x60 / 60 * 3
+    let target = outburn.sim.clamp(want * outburn.tuning.STEER_FULL / reach, -outburn.tuning.STEER_FULL, outburn.tuning.STEER_FULL)
+    let side: u32 = if s.steer < target - 60 { outburn.sim.RIGHT } else if s.steer > target + 60 { outburn.sim.LEFT } else { 0 }
+    let pedal: u32 = if kind == CAREFUL && too_fast_ahead(s) { outburn.sim.BRAKE } else { outburn.sim.GAS }
+    side | pedal
+}

@@ -1,0 +1,109 @@
+/// Road generation. A stage is a list of sections; the simulation unrolls them into segments.
+namespace outburn.road
+
+/// One stretch of road: the bend eases in, holds and eases out while the height eases by `rise`.
+@repr(C)
+@derive(Copy, Eq)
+pub struct Section {
+    pub enter: i32
+    pub hold: i32
+    pub leave: i32
+    pub curve: i32
+    pub rise: i32
+}
+
+@repr(C)
+@derive(Eq)
+pub struct Stage {
+    pub sections: [Section; 16]
+}
+
+@derive(Copy)
+pub struct Dice { pub state: u64 }
+
+/// SplitMix64: small, seedable and identical on every target.
+@overflow(wrap)
+pub fn next(mut d: Dice) -> u64 {
+    d.state = d.state + 0x9e3779b97f4a7c15
+    let z: u64 = d.state
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9
+    z = (z ^ (z >> 27)) * 0x94d049bb133111eb
+    z ^ (z >> 31)
+}
+
+/// Uniform enough integer in `lo..=hi`.
+pub fn between(mut d: Dice, lo: i32, hi: i32) -> i32 {
+    let span: u64 = (hi - lo + 1).to_u64()
+    lo + (next(mut d) % span).to_i32()
+}
+
+@overflow(wrap)
+priv fn stage_dice(seed: u32, index: i32) -> Dice {
+    Dice { state: seed.to_u64() * 0x100000001b3 ^ (index.to_u64() + 1) * 0x9e3779b97f4a7c15 }
+}
+
+priv fn pick_curve(mut d: Dice, difficulty: i32) -> i32 {
+    let roll = between(mut d, 0, 99)
+    let hard = 8 + difficulty * 32 / 100
+    let medium = hard + 34
+    if roll < hard { outburn.tuning.CURVE_HARD }
+    else if roll < medium { outburn.tuning.CURVE_MEDIUM }
+    else { outburn.tuning.CURVE_EASY }
+}
+
+/// The only road generator. Both game modes call it.
+pub fn generate_stage(seed: u32, index: i32, difficulty: i32) -> Stage {
+    let d = stage_dice(seed, index)
+    let blank = Section { enter: 10, hold: 10, leave: 10, curve: 0, rise: 0 }
+    let stage = Stage { sections: [blank; 16] }
+    let side: i32 = if between(mut d, 0, 1) == 0 { -1 } else { 1 }
+    for i in 0..outburn.tuning.SECTIONS {
+        let straight = between(mut d, 0, 99) < 24
+        let curve = if straight { 0 } else { pick_curve(mut d, difficulty) * side }
+        // Mostly alternate sides: linked bends read better than one long spiral.
+        if !straight && between(mut d, 0, 99) < 72 { side = -side }
+        let hold = if curve == outburn.tuning.CURVE_HARD || curve == -outburn.tuning.CURVE_HARD {
+            between(mut d, 28, 52)
+        } else {
+            between(mut d, 22, 64)
+        }
+        let hilly = between(mut d, 0, 99) < 72
+        let climb = between(mut d, outburn.tuning.RISE_MIN_MM, outburn.tuning.RISE_MAX_MM)
+        let rise = if !hilly { 0 } else if between(mut d, 0, 1) == 0 { climb } else { -climb }
+        stage.sections[i] = Section {
+            enter: between(mut d, 18, 32),
+            hold,
+            leave: between(mut d, 18, 32),
+            curve,
+            rise,
+        }
+    }
+    if index == 0 {
+        stage.sections[0] = Section { enter: 1, hold: outburn.tuning.OPENING, leave: 1, curve: 0, rise: 0 }
+    }
+    stage
+}
+
+pub fn length(s: Section) -> i32 { s.enter + s.hold + s.leave }
+
+/// Smoothstep of `at / of`, from 0 to 1024.
+priv fn ease(at: i32, of: i32) -> i64 {
+    let t: i64 = at.to_i64() * 1024 / of.to_i64()
+    t * t * (3072 - 2 * t) / 1048576
+}
+
+pub fn curve_at(s: Section, step: i32) -> i32 {
+    let amount: i64 = if step < s.enter {
+        ease(step, s.enter)
+    } else if step < s.enter + s.hold {
+        1024
+    } else {
+        ease(length(s) - step, s.leave)
+    }
+    (s.curve.to_i64() * amount / 1024).to_i32()
+}
+
+/// Height gained since the start of the section.
+pub fn rise_at(s: Section, step: i32) -> i32 {
+    (s.rise.to_i64() * ease(step, length(s)) / 1024).to_i32()
+}

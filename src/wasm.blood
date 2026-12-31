@@ -1,0 +1,66 @@
+/// The WebAssembly surface: numbers in, numbers out, never text.
+namespace outburn.wasm
+
+@export("outburn_state_size")
+pub fn state_size() -> u32 { std.mem.size_of<outburn.sim.State>().to_u32() }
+
+@export("outburn_new")
+pub fn new_run(mut s: outburn.sim.State, seed: u32) { s = outburn.sim.start(seed) }
+
+@export("outburn_tick")
+pub fn tick(mut s: outburn.sim.State, input: u32) { outburn.sim.tick(mut s, input) }
+
+@export("outburn_bot")
+pub fn bot(s: outburn.sim.State, kind: u32) -> u32 { outburn.bot.choose(s, kind) }
+
+/// Fills `out` in the order of `VIEW` in web/js/engine.js.
+@export("outburn_view")
+pub fn view_state(s: outburn.sim.State, mut out: [i32]) {
+    let unit = outburn.tuning.SEGMENT_MM * 60
+    out[0] = s.phase
+    out[1] = (s.z60 / unit).to_i32()
+    out[2] = (s.z60 % unit / 60).to_i32()
+    out[3] = (s.x60 / 60).to_i32()
+    out[4] = s.speed.to_i32()
+    out[5] = s.steer.to_i32()
+    out[6] = s.push.to_i32()
+    out[7] = outburn.sim.lead_mm(s).to_i32()
+    out[8] = outburn.tuning.LEAD_FULL_MM.to_i32()
+    out[9] = (s.score60 / 60000).to_i32()
+    out[10] = if outburn.sim.off_road(s) { 1 } else { 0 }
+    out[11] = s.burn
+    out[12] = s.ticks
+    // Heading, wrapped so that it never leaves 32 bits.
+    out[13] = (s.heading % 1000000000).to_i32()
+    out[14] = outburn.tuning.TOP_SPEED.to_i32()
+    out[15] = outburn.sim.reach_here(s).to_i32()
+}
+
+/// Writes `curve, height` pairs from BEHIND segments behind the car to AHEAD segments in front.
+@export("outburn_road")
+pub fn road(s: outburn.sim.State, mut out: [i32]) {
+    let first = outburn.sim.segment_of(s) - outburn.tuning.BEHIND
+    let count = outburn.tuning.BEHIND + outburn.tuning.AHEAD
+    for i in 0..count {
+        let at = outburn.sim.slot(first + i)
+        let to = i.to_u64() * 2
+        out[to] = s.curves[at]
+        out[to + 1] = s.heights[at]
+    }
+}
+
+/// Fingerprint of a run, to compare the native and the WebAssembly builds.
+@overflow(wrap)
+pub fn fingerprint(s: outburn.sim.State) -> u32 {
+    let h: u64 = 0xcbf29ce484222325
+    let parts: [i64; 8] = [s.z60, s.sun60, s.x60, s.speed, s.steer, s.heading, s.built, s.base_height.to_i64()]
+    for i in 0..8u64 {
+        let sign: u64 = if parts[i] < 0 { 1 } else { 0 }
+        h = (h ^ (outburn.sim.abs(parts[i]).to_u64() * 2 + sign)) * 0x100000001b3
+        h = h ^ (h >> 29)
+    }
+    (h & 0xffffffff).to_u32()
+}
+
+@export("outburn_hash")
+pub fn hash(s: outburn.sim.State) -> u32 { fingerprint(s) }
