@@ -17,6 +17,11 @@ body {
 .gauge .row { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
 #lead-bar { height: 10px; margin-top: 4px; border: 2px solid #fff; background: #0a0618; position: relative; }
 #lead-fill { height: 100%; background: #fff; transform-origin: left; }
+#hud.dawn :is(.gauge, .trip) { color: #1b1040; text-shadow: 0 0 8px #fff6dc, 0 0 3px #fff6dc; }
+#hud.dawn :is(#lead-bar, #tank i) { border-color: #1b1040; background: #fff6dc; }
+#hud.dawn #lead-fill { background: #1b1040; }
+#hud.dawn #lead-bar::after { background: #b04a10; }
+#hud.dawn #pause-button span { background: #1b1040; box-shadow: none; }
 /* The notch marks 20%: from there on the driver smokes. */
 #lead-bar::after { content: ""; position: absolute; left: 20%; top: -4px; bottom: -4px; width: 2px; background: #ffc46c; }
 #tank { display: flex; gap: 6px; margin-top: 9px; }

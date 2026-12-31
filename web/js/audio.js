@@ -35,7 +35,7 @@ export function createSound(ctx, output) {
   limit.ratio.value = 6;
   master.connect(muffle).connect(limit).connect(output);
   const bus = (level) => { const g = ctx.createGain(); g.gain.value = level; g.connect(master); return g; };
-  const music = bus(0.55);
+  const music = bus(0.95);
   const effects = bus(0.8);
 
   // Echo for the arpeggio and the lead.
@@ -139,7 +139,7 @@ export function createSound(ctx, output) {
     const danger = 1 - lead;
     if (silent) return;
     if (at === 0) {
-      for (const n of chord) for (const detune of [-7, 7]) tone(t, { from: note(n), length: BEAT * 4.4, level: 0.034, attack: 0.5, cutoff: 500 + danger * 1900, target: music, detune });
+      for (const n of chord) for (const detune of [-7, 7]) tone(t, { from: note(n), length: BEAT * 4.4, level: 0.06, attack: 0.5, cutoff: 500 + danger * 1900, target: music, detune });
     }
     if (BASS[at] !== null && (danger > 0.12 || at % 8 === 0)) {
       tone(t, { type: 'sawtooth', from: note(root + BASS[at]), length: STEP * 1.7, level: 0.17, cutoff: 260 + danger * 700, target: music });
@@ -193,9 +193,9 @@ export function createSound(ctx, output) {
     ease(motor.o.frequency, 52 + revs * 88);
     ease(motorLow.o.frequency, 26 + revs * 44);
     ease(motor.f.frequency, 320 + revs * 700 + (view.turbo > 0 ? 900 : 0));
-    ease(motor.g.gain, driving ? 0.075 : ratio * 0.05);
-    ease(motorLow.g.gain, driving ? 0.085 : ratio * 0.05);
-    ease(wind.g.gain, Math.max(0, ratio - 0.3) ** 2 * 0.34);
+    ease(motor.g.gain, driving ? 0.033 : ratio * 0.02);
+    ease(motorLow.g.gain, driving ? 0.039 : ratio * 0.02);
+    ease(wind.g.gain, Math.max(0, ratio - 0.3) ** 2 * 0.2);
     ease(wind.f.frequency, 500 + ratio * 900);
     const strain = Math.abs(view.push) / Math.max(1, view.reach);
     ease(tyres.g.gain, driving && !view.offRoad && view.speed > 25000 ? Math.min(0.2, Math.max(0, strain - 0.72) * 0.5) : 0);

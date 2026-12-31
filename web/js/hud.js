@@ -30,6 +30,8 @@ export function createHud(copy) {
       set($('lead'), c.text('unit.m', { value: c.number(view.lead / 1000) }));
       $('lead-fill').style.transform = `scaleX(${lead.toFixed(3)})`;
       $('lead-bar').setAttribute('aria-valuenow', String(Math.round(lead * 100)));
+      // White words vanish on a white sky.
+      $('hud').classList.toggle('dawn', lead < 0.22 && !view.tunnel);
       const charges = Math.floor(view.blood / CHARGE);
       for (const [i, cell] of [...$('tank').children].entries()) {
         const fill = Math.min(1, Math.max(0, (view.blood - i * CHARGE) / CHARGE));
