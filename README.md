@@ -1,5 +1,7 @@
 # Outburn
 
+**English** | [Português](README.pt-BR.md) | [Español](README.es.md)
+
 You are a vampire in a red convertible, driving west through the last minutes
 of the night. The sun is rising behind you. If it catches you, you burn.
 
@@ -44,6 +46,16 @@ If your tools carry a version suffix, set `BLOOD_CC=clang-18` and
 blood test              # simulation rules, road properties, driving bot
 node --test tests/*.mjs   # WASM module, translations, layout in headless Chrome
 ```
+
+## Numbers (stage 1)
+
+| What | Value | How |
+|---|---|---|
+| WASM size | 12.7 KB, 5.5 KB gzipped | printed by `node tools/build.mjs` |
+| Careful bot, 1,000 seeds | median 10.7 km, 100% reach 5 km | `node tools/bots.mjs 1000` |
+| Bot that never brakes | median 8.3 km | same |
+| First-timer bot | median 142 s | same |
+| Frame rate | 59 fps, p95 frame 16.8 ms | `node tools/perf.mjs`: desktop Chrome, 390 x 844, CPU slowed 4x. Not a real phone |
 
 ## Credits
 
