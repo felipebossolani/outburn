@@ -1,0 +1,10 @@
+.blood/
+dist/
+node_modules/
+shots/
+*.wasm
+*.log
+.env
+.env.*
+.DS_Store
+.claude/
