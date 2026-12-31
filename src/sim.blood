@@ -380,7 +380,11 @@ pub fn reach_here(s: State) -> i64 {
     if s.garlic > 0 { dirt * outburn.tuning.GARLIC_GRIP / 100 } else { dirt }
 }
 
-pub fn lead_mm(s: State) -> i64 { clamp((s.z60 - s.sun60) / 60, 0, outburn.tuning.LEAD_FULL_MM) }
+/// Once the sun has caught the car the lead stays at zero, even while the empty car rolls on.
+pub fn lead_mm(s: State) -> i64 {
+    if s.phase == BURNING || s.phase == OVER { return 0 }
+    clamp((s.z60 - s.sun60) / 60, 0, outburn.tuning.LEAD_FULL_MM)
+}
 
 // ── Driving ────────────────────────────────────────────────────────────────────────────────────
 

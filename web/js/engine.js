@@ -13,7 +13,7 @@ export const AHEAD = 150;
 export const SEGMENT_M = 4;
 
 // Same order as `outburn_view` in src/wasm.blood.
-const VIEW = ['phase', 'segment', 'offset', 'x', 'speed', 'steer', 'push', 'lead', 'leadFull',
+const VIEW = ['phase', 'segment', 'along', 'x', 'speed', 'steer', 'push', 'lead', 'leadFull',
   'score', 'offRoad', 'burn', 'ticks', 'heading', 'topSpeed', 'reach', 'landscape', 'depth', 'route',
   'blood', 'turbo', 'garlic', 'bump', 'tumble', 'mercy', 'bags', 'nears', 'bumps', 'tumbles', 'turbos',
   'garlics', 'tunnel', 'toLock', 'riskySide', 'leftLandscape', 'rightLandscape', 'toFinish',
